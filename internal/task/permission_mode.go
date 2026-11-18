@@ -252,8 +252,9 @@ func (m *Manager) UpdateTaskPermissionMode(ctx context.Context, taskID, mode str
 	}
 	if m.publish != nil {
 		m.publish.Publish(ocdeckevent.NewTaskActivityChanged(taskID))
-		if inst := m.currentRuntimeInstVersion(taskID); inst != "" {
-			m.publish.Publish(ocdeckevent.NewServeRuntimePermissionModeChanged(string(inst), taskID))
+		// 无 runtime MUST NOT 发布 mode-changed（D7）。
+		if inst := m.RuntimeInstanceID(taskID); inst != "" {
+			m.publish.Publish(ocdeckevent.NewServeRuntimePermissionModeChanged(inst, taskID))
 		}
 	}
 	return m.PermissionModeView(m.lifecycleCtx(), taskID)
@@ -267,16 +268,4 @@ func (m *Manager) currentPermissionModeView(taskID string, row TaskRow) (applica
 		return application.PermissionModeView{}, newOpErr(codeInternal, err)
 	}
 	return view, nil
-}
-
-// currentRuntimeInstVersion 原子读取当前 runtime 实例令牌；无 runtime 返回空串
-// （D7：无 runtime MUST NOT 发布 mode-changed）。
-func (m *Manager) currentRuntimeInstVersion(taskID string) runtime.InstVersion {
-	rt := m.getRuntime(taskID)
-	if rt == nil {
-		return ""
-	}
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	return rt.instVersion
 }

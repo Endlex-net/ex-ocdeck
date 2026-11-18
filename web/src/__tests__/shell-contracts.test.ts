@@ -849,6 +849,60 @@ describe('共享 store 401 终止与懒重建（UNAUTHORIZED_EVENT → reset →
   });
 });
 
+describe('共享 store 来源栅栏回归（parallel-workspace D2 §1-4）', () => {
+  const p = (id: string): Project => ({
+    id,
+    name: id,
+    path: '/p/' + id,
+    kind: 'repo',
+    default_branch: 'main',
+    created_at: 0,
+    task_count: 0,
+    tasks_by_status: {},
+    tasks: [],
+  });
+  const flush = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
+  it('SSE 数据帧使启动较早的 REST 回包失效，且不推进 error', async () => {
+    let resolveLoad!: (v: Project[]) => void;
+    let handlers!: StreamHandlers;
+    const handle = createStore({
+      loader: () => new Promise<Project[]>((r) => (resolveLoad = r)),
+      streamFactory: (h) => {
+        handlers = h;
+        return { close: () => {} };
+      },
+    });
+    handlers.onData([p('live')]);
+    resolveLoad([p('stale')]);
+    await flush();
+    expect(handle.getSnapshot().projects.map((x) => x.id)).toEqual(['live']);
+    expect(handle.getSnapshot().error).toBe('');
+    handle.store.dispose();
+  });
+
+  it('接受 REST 时旧流先关闭、旧回调失效，之后仅保留一个订阅', async () => {
+    const subs: Array<{ handlers: StreamHandlers; close: ReturnType<typeof vi.fn> }> = [];
+    const handle = createStore({
+      loader: async () => [p('r')],
+      streamFactory: (h) => {
+        const close = vi.fn();
+        subs.push({ handlers: h, close });
+        return { close };
+      },
+    });
+    await flush();
+    expect(subs).toHaveLength(2);
+    expect(subs[0].close).toHaveBeenCalledTimes(1);
+    expect(subs[1].close).not.toHaveBeenCalled();
+    subs[0].handlers.onData([p('old')]);
+    expect(handle.getSnapshot().projects.map((x) => x.id)).toEqual(['r']);
+    handle.store.dispose();
+  });
+});
+
 describe('navigate replace 历史行为', () => {
   /** fake history：记录 replaceState/pushHash 调用，无 jsdom 依赖。 */
   function makeFakeEnv(): NavigateEnv & {

@@ -60,6 +60,8 @@ export interface TaskSummary {
   /** agent 运行态（idle/busy/retry）；非 active 或水合失败省略。 */
   agentStatus?: string;
   attention_count: number;
+  /** 当前存活 runtime 实例令牌（无 runtime 省略）；仅做同 task 内等值比较，不解析。 */
+  runtime_instance_id?: string;
 }
 
 /** 权限请求信号（attentionDTO.permissions[] 元素）。 */

@@ -23,13 +23,17 @@ export interface TabFocusIntent {
   ts: number;
   /** 目标键：'tui' 或 shell tab 稳定 id。 */
   target: string;
+  /** 可选作用域（并行工作区栏 taskID）：仅 `[data-terminal-focus-scope]` 匹配的栏内 tabstrip 焦点可消费。 */
+  scope?: string;
 }
 
 let nextSeq = 0;
 
 /** tabstrip 终端类 tab 真实点击时生成新 intent（seq 单调递增，新覆盖旧）。 */
-export function nextTabFocusIntent(target: string): TabFocusIntent {
-  return { seq: ++nextSeq, ts: Date.now(), target };
+export function nextTabFocusIntent(target: string, scope?: string): TabFocusIntent {
+  const intent: TabFocusIntent = { seq: ++nextSeq, ts: Date.now(), target };
+  if (scope !== undefined) intent.scope = scope;
+  return intent;
 }
 
 /** TerminalView 自身 tab 标识（design D3 target 键）：TUI wsPath → 'tui'，shell
@@ -52,9 +56,16 @@ export function isTabFocusIntentExpired(intent: TabFocusIntent, now = Date.now()
  * 浏览器点击 tab 后焦点落在 tab 按钮上），不放宽全局导航白名单（.od-sidebar /
  * .wb-switcher / .cc-page 任务行不放行）；输入元素排除优先——用户焦点已进入输入区
  * 即取消。宁可不聚焦不抢焦点。
+ *
+ * 带 scope 的 intent（parallel-orchestration-console D8）仅接受位于匹配
+ * `[data-terminal-focus-scope]` 栏内的 tabstrip 焦点，不接受 body。
  */
-export function isTabFocusTargetAllowed(el: Element | null): boolean {
+export function isTabFocusTargetAllowed(el: Element | null, scope?: string): boolean {
   if (!el || isInputElementTarget(el)) return false;
+  if (scope !== undefined) {
+    const owner = el.closest<HTMLElement>('[data-terminal-focus-scope]');
+    return owner?.dataset.terminalFocusScope === scope && el.closest('.tabstrip') !== null;
+  }
   if (el === document.body) return true;
   return el.closest('.tabstrip') !== null;
 }

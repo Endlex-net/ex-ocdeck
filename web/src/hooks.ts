@@ -389,6 +389,12 @@ export function createStore(deps: StoreDeps): StoreHandle {
   let inflight: Promise<unknown> | null = null;
   let pendingTrailing = false;
   let initialized = false;
+  /** 当前代际成功提交的 SSE 数据帧计数：使启动较早的 REST 回包失效（error 帧不推进）。 */
+  let streamRevision = 0;
+  /** 订阅代际：接受 REST 或 dispose/401 时推进；过期代际的回调（含已排队者）一律忽略。 */
+  let streamGeneration = 0;
+  let stream: { close(): void } | undefined;
+  let disposed = false;
   /** refresh waiter 队列：在途 refresh() 调用方排队，补发请求结束（成功/失败）后 settle。 */
   const refreshWaiters: Array<{ resolve: () => void; reject: (e: Error) => void }> = [];
 
@@ -404,14 +410,26 @@ export function createStore(deps: StoreDeps): StoreHandle {
   };
 
   const doLoad = (): Promise<Error | null> => {
+    const revision = streamRevision;
+    const generation = streamGeneration;
     const p = (async (): Promise<Error | null> => {
       let loadErr: Error | null = null;
+      let fetched: Project[] | null = null;
       try {
-        const result = await deps.loader();
-        initialized = true;
-        set({ projects: result, error: '', loading: false, initialized: true });
+        fetched = await deps.loader();
       } catch (err) {
         loadErr = err instanceof Error ? err : new Error('加载失败');
+      }
+      if (revision !== streamRevision || generation !== streamGeneration) {
+        // 启动后已有 SSE 数据帧提交或订阅代际变化：本次 REST 结果整体过期，丢弃（含错误）。
+        loadErr = null;
+      } else if (fetched !== null) {
+        // 同代际成功：先退役旧流使其回调失效，再发布快照，最后重建唯一订阅。
+        retireStream();
+        initialized = true;
+        set({ projects: fetched, error: '', loading: false, initialized: true });
+        openStream();
+      } else if (loadErr) {
         // 失败保留上次成功数据静默展示（侧栏不闪空态）；error 暴露给页面。
         set({ error: loadErr.message, loading: false });
       }
@@ -463,13 +481,32 @@ export function createStore(deps: StoreDeps): StoreHandle {
 
   // SSE 流订阅（design D6）：帧整表替换（首帧即 initialized、清 error）；
   // 流失败走 error 通道、保留旧数据（沿轮询失败语义，侧栏不闪空态）。
-  const stream = deps.streamFactory?.({
-    onData: (projects) => {
-      initialized = true;
-      set({ projects, error: '', loading: false, initialized: true });
-    },
-    onError: (message) => set({ error: message, loading: false }),
-  });
+  /** 退役当前订阅：推进代际并关闭；旧代际回调即使已排队也不再处理。 */
+  const retireStream = () => {
+    streamGeneration += 1;
+    stream?.close();
+    stream = undefined;
+  };
+
+  /** 以当前代际创建唯一订阅；回调携带创建时代际，代际不匹配即忽略。 */
+  const openStream = () => {
+    if (disposed || !deps.streamFactory) return;
+    const generation = streamGeneration;
+    stream = deps.streamFactory({
+      onData: (projects) => {
+        if (generation !== streamGeneration) return;
+        streamRevision += 1;
+        initialized = true;
+        set({ projects, error: '', loading: false, initialized: true });
+      },
+      onError: (message) => {
+        if (generation !== streamGeneration) return;
+        set({ error: message, loading: false });
+      },
+    });
+  };
+
+  openStream();
 
   // 启动首次加载与兜底轮询（间隔由 startTimer 注入，生产 30s；
   // single-flight：并发请求合并为一次在途，pollOnce 不产生补发）。
@@ -486,8 +523,9 @@ export function createStore(deps: StoreDeps): StoreHandle {
       pollOnce,
       refresh,
       dispose: () => {
+        disposed = true;
+        retireStream();
         stopTimer?.();
-        stream?.close();
         listeners.clear();
       },
     },

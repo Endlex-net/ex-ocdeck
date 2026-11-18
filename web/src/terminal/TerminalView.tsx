@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FocusEvent } from 'react';
 import { TermSession, type TermConnState } from './session';
 import {
   createFileDeliveryController,
@@ -41,7 +41,7 @@ import './mobile.css';
 import './file-delivery.css'; // 文件投递 UI 视觉层（terminal-file-paste-drop 5.3 精修）
 import './fonts.css'; // Nerd Font 图标字形 @font-face（terminal-links-emoji-icons design D3）
 
-interface TerminalViewProps {
+export interface TerminalViewProps {
   /** WS 路径，如 /ws/terminal/<taskID> 或 /ws/terminal/shell/<tid>。 */
   wsPath: string;
   /** 是否建立连接（标签可见 && 任务允许连接）。 */
@@ -50,6 +50,12 @@ interface TerminalViewProps {
    * 仅 target 匹配自身标识时消费；shell 消费导航请求禁令不变。 */
   focusIntent?: TabFocusIntent | null;
   onState?: (s: TermConnState) => void;
+  /** 连接代次：变化时对 active 会话重连（替换 WS/connId，同一 xterm），不重建实例、不聚焦、不解锁。默认 0。 */
+  connectionEpoch?: number;
+  /** 全局导航焦点请求（focus-request）订阅与消费开关；并行栏传 false。默认 true。 */
+  navigationFocusEnabled?: boolean;
+  /** 隐藏内置 replaced 覆盖层（说明文案与「接管」按钮），由父层自行提供唯一接管入口。默认 false。 */
+  suppressTakeoverOverlay?: boolean;
 }
 
 const STATE_LABEL: Record<TermConnState, string> = {
@@ -83,7 +89,22 @@ function tuiTaskIDFromWsPath(wsPath: string): string | null {
 /** 用户手势内复制走共享 util（web/src/clipboard.ts，workbench-base-ref-and-overflow D5）：
  *  有 Clipboard API 走 writeText，否则 execCommand；失败则保留可选中文本。 */
 
-export function TerminalView({ wsPath, active, focusIntent, onState }: TerminalViewProps) {
+/** 终端输入焦点标记（parallel-orchestration-console D8）：仅 xterm textarea 真实获得/失去焦点时维护，
+ * 锁/剪贴板/文件/Shell/resize 等控件不挂在 .terminal-host 内或不是 textarea，故不会设置该标记。 */
+function markTerminalInputFocus(e: FocusEvent<HTMLDivElement>, focused: boolean): void {
+  if (!(e.target instanceof HTMLTextAreaElement)) return;
+  e.currentTarget.toggleAttribute('data-terminal-input-focused', focused);
+}
+
+export function TerminalView({
+  wsPath,
+  active,
+  focusIntent,
+  onState,
+  connectionEpoch = 0,
+  navigationFocusEnabled = true,
+  suppressTakeoverOverlay = false,
+}: TerminalViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<TermSession | null>(null);
@@ -121,6 +142,9 @@ export function TerminalView({ wsPath, active, focusIntent, onState }: TerminalV
   const handledIntentSeq = useRef(0);
   const connStateRef = useRef<TermConnState>('idle');
   const lockedRef = useRef(false);
+  // 导航焦点开关走 ref：callback 身份不随开关变化，TermSession 构造 effect 不因此重建。
+  const navigationFocusRef = useRef(navigationFocusEnabled);
+  navigationFocusRef.current = navigationFocusEnabled;
 
   /**
    * 焦点请求消费（design D3 状态表 + 门禁）：未 connected（idle/connecting/
@@ -131,7 +155,7 @@ export function TerminalView({ wsPath, active, focusIntent, onState }: TerminalV
    */
   const tryConsumeFocusRequest = useCallback(() => {
     const session = sessionRef.current;
-    if (!session || connStateRef.current !== 'connected') return;
+    if (!navigationFocusRef.current || !session || connStateRef.current !== 'connected') return;
     const req = pendingTerminalFocus();
     if (!req || req.taskID !== tuiTaskID) return;
     if (
@@ -291,6 +315,8 @@ export function TerminalView({ wsPath, active, focusIntent, onState }: TerminalV
       fd?.dispose();
       fdRef.current = null;
       session.dispose();
+      // 被释放的 xterm textarea 可能仍带焦点标记，实例替换时同步清除。
+      host.removeAttribute('data-terminal-input-focused');
     };
   }, [wsPath, tryConsumeFocusRequest]);
 
@@ -345,9 +371,9 @@ export function TerminalView({ wsPath, active, focusIntent, onState }: TerminalV
   // 等待期的取消不在这里：输入区取消由请求层全局 focusin 守卫负责、路由离开取消由
   // TaskWorkbenchPage 卸载 cancelTerminalFocusForTask 负责；退订不删更晚的新请求。
   useEffect(() => {
-    if (!tuiTaskID) return;
+    if (!tuiTaskID || !navigationFocusEnabled) return;
     return subscribeTerminalFocus(() => tryConsumeFocusRequest());
-  }, [tuiTaskID, tryConsumeFocusRequest]);
+  }, [tuiTaskID, tryConsumeFocusRequest, navigationFocusEnabled]);
 
   // tab-local 聚焦 intent 消费（design D3）：仅 target 匹配自身标识时处理，且只在
   // active && connected 时消费（门禁内核与 tryConsumeFocusRequest 同构：未锁定、
@@ -365,13 +391,15 @@ export function TerminalView({ wsPath, active, focusIntent, onState }: TerminalV
       !session ||
       lockedRef.current ||
       isTabFocusIntentExpired(focusIntent) ||
-      !isTabFocusTargetAllowed(document.activeElement)
+      !isTabFocusTargetAllowed(document.activeElement, focusIntent.scope)
     ) {
       return;
     }
     session.focus();
   }, [focusIntent, focusTarget, active, state]);
 
+  // connectionEpoch 只属于连接 effect（不进入 TermSession 构造）：active 时重连替换 WS/connId；
+  // 不 focus、不解锁，新连接的 auth_ok 仍走既有回锁契约。
   useEffect(() => {
     const session = sessionRef.current;
     if (!session) return;
@@ -381,7 +409,7 @@ export function TerminalView({ wsPath, active, focusIntent, onState }: TerminalV
     } else {
       session.disconnect();
     }
-  }, [active, wsPath]);
+  }, [active, wsPath, connectionEpoch]);
 
   // 偏好变更即时生效：同页 CustomEvent + 跨标签页 storage 事件。
   // 远程剪贴板策略切到 off：作废排队/在途写入的等待方 + 递增代数（in-flight 写入的
@@ -452,7 +480,9 @@ export function TerminalView({ wsPath, active, focusIntent, onState }: TerminalV
     copyFromPopover();
   };
 
-  const showOverlay = state !== 'connected' && state !== 'idle';
+  // suppressTakeoverOverlay 仅隐藏 replaced 态内置覆盖层（说明 + 接管按钮），其他状态覆盖层不变。
+  const showOverlay =
+    state !== 'connected' && state !== 'idle' && !(suppressTakeoverOverlay && state === 'replaced');
   const wrapClass = dropHover ? 'terminal-wrap terminal-drop-hover' : 'terminal-wrap';
   // 呈现层可见项：驻留期满的成功项被过滤（浮层无待关注内容时整体消失，不遮挡输入区）；
   // 失败/结果未知项始终保留（重试入口）。
@@ -464,7 +494,12 @@ export function TerminalView({ wsPath, active, focusIntent, onState }: TerminalV
 
   return (
     <div className={wrapClass} ref={wrapRef}>
-      <div className="terminal-host" ref={hostRef} />
+      <div
+        className="terminal-host"
+        ref={hostRef}
+        onFocus={(e) => markTerminalInputFocus(e, true)}
+        onBlur={(e) => markTerminalInputFocus(e, false)}
+      />
       {lockCap && (
         <button
           type="button"

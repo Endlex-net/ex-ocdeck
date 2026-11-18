@@ -93,9 +93,9 @@ export function AppShell({
   // 重定向在 App.tsx 处理，壳层只读当前 page 用于高亮。这里 res.kind === 'redirect' 时高亮为 home。
   const currentPage = res.kind === 'page' ? res.page : 'home';
   const currentTaskID = res.kind === 'page' && res.page === 'task' ? res.taskID : undefined;
-  // 工作台需确定高度链（终端 pane 绝对定位）：fullbleed 模式解除 od-content 的 max-width/padding，
-  // 让 .workbench height:100% 链路经 .od-main(flex:1) → .od-content(flex:1) 到达视口高度。
-  const fullbleed = res.kind === 'page' && res.page === 'task';
+  // 工作台与并行工作区需确定高度链（终端 pane 绝对定位 / 栏容器高度）：fullbleed 模式解除 od-content 的
+  // max-width/padding，让 height:100% 链路经 .od-main(flex:1) → .od-content(flex:1) 到达视口高度。
+  const fullbleed = res.kind === 'page' && (res.page === 'task' || res.page === 'parallel');
 
   return (
     <div
@@ -122,6 +122,15 @@ export function AppShell({
           >
             <HomeIcon />
             <span className="od-nav-label">指挥中心</span>
+          </a>
+          <a
+            className="od-nav-item"
+            href="#/parallel"
+            aria-current={currentPage === 'parallel' ? 'page' : undefined}
+            title="并行工作区"
+          >
+            <ParallelIcon />
+            <span className="od-nav-label">并行工作区</span>
           </a>
 
           <div className="od-nav-group">任务</div>
@@ -266,6 +275,28 @@ function SidebarTaskGroups({ projects, currentTaskID }: { projects: Project[]; c
         </div>
       ))}
     </>
+  );
+}
+
+/** 并行工作区导航图标（三栏）：与 icons.tsx 同规格（24 viewBox、1.6 描边、currentColor）。 */
+function ParallelIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="1em"
+      height="1em"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="3" y="4" width="5" height="16" rx="1" />
+      <rect x="10" y="4" width="4" height="16" rx="1" />
+      <rect x="16" y="4" width="5" height="16" rx="1" />
+    </svg>
   );
 }
 

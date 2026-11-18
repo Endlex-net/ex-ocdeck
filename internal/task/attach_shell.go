@@ -7,7 +7,6 @@ import (
 	"log"
 	"strconv"
 	"strings"
-	"sync/atomic"
 
 	appagent "ocdeck/internal/application/agentprovider"
 	"ocdeck/internal/application/runtime"
@@ -164,12 +163,6 @@ func attachErrCode(err error) string {
 
 // --- shell 终端（design.md §18 CreateShell/CloseShell + §2 shell 会话序号） ---
 
-// shellCounter 任务代内 shell 序号分配（in-memory，persist 恢复时从存活会话名解析继续）。
-// 存储在 taskRuntime 上以便代内递增。
-type shellCounter struct {
-	n int64
-}
-
 // CreateShell 为活跃任务新建 shell 终端（design.md §18）。
 // 返回 TerminalID（shell 会话名）。cwd=worktree，注入任务 env（复用 env 快照，不含密码）。
 func (m *Manager) CreateShell(ctx context.Context, taskID string) (TerminalID, error) {
@@ -199,21 +192,24 @@ func (m *Manager) CreateShell(ctx context.Context, taskID string) (TerminalID, e
 	if rt == nil {
 		return "", newOpErr(codeInvalidState, fmt.Errorf("no runtime for active task %s", taskID))
 	}
-	// 从存活 shell 会话名解析已用最大序号，继续递增。
+	// 存活 shell 最大序号作为持久预留下限（升级前存量会话）。
 	// B7b：ListSessions infra 错误 MUST 传播（不得静默吞错，design.md §8）。
-	maxN := 0
+	liveMax := 0
 	shellNames, err := m.listShellSessions(taskID)
 	if err != nil {
 		return "", newOpErr(codeProcessError, fmt.Errorf("enumerate shells for create shell: %w", err))
 	}
 	for _, s := range shellNames {
-		n := shellNumberOf(taskID, s)
-		if n > maxN {
-			maxN = n
+		if n := shellNumberOf(taskID, s); n > liveMax {
+			liveMax = n
 		}
 	}
-	n := maxN + 1
-	_ = atomic.AddInt64 // 占位避免未用导入（实际用 maxN+1 简化）
+	// 持久预留先于任何 tmux 副作用（design.md D0）：预留失败零 NewSession；预留成功后
+	// 创建失败允许消耗该序号（空洞不复用）。
+	n, err := m.store.ReserveShellNumber(ctx, taskID, liveMax+1)
+	if err != nil {
+		return "", newOpErr(codeInternal, fmt.Errorf("reserve shell number for task %s: %w", taskID, err))
+	}
 
 	shellName := shellSessionName(taskID, n)
 	env, err := m.loadEnvSnapshot(row)

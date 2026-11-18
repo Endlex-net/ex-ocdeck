@@ -234,6 +234,43 @@ describe('ResizeHandle 渲染语义', () => {
   });
 });
 
+describe('onCancel 可选回调', () => {
+  it('pointercancel 在恢复起始值之后调用一次，不提交', () => {
+    const onDrag = vi.fn();
+    const onCommit = vi.fn();
+    const onCancel = vi.fn();
+    const mounted = mount(
+      <ResizeHandle mode="px" value={232} min={180} max={480} onDrag={onDrag} onCommit={onCommit} onCancel={onCancel} />,
+    );
+    const handle = handleOf(mounted.container);
+    act(() => handle.dispatchEvent(pointer('pointerdown', 100)));
+    act(() => handle.dispatchEvent(pointer('pointermove', 150)));
+    act(() => handle.dispatchEvent(pointer('pointercancel', 150)));
+    act(() => handle.dispatchEvent(pointer('lostpointercapture', 150)));
+    const lastDrag = onDrag.mock.calls.length - 1;
+    expect(onDrag.mock.calls[lastDrag]).toEqual([232]);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onDrag.mock.invocationCallOrder[lastDrag]).toBeLessThan(onCancel.mock.invocationCallOrder[0]);
+    expect(onCommit).not.toHaveBeenCalled();
+    mounted.unmount();
+  });
+
+  it('pointerup 提交路径不调用 onCancel', () => {
+    const onCommit = vi.fn();
+    const onCancel = vi.fn();
+    const mounted = mount(
+      <ResizeHandle mode="px" value={232} min={180} max={480} onDrag={() => {}} onCommit={onCommit} onCancel={onCancel} />,
+    );
+    const handle = handleOf(mounted.container);
+    act(() => handle.dispatchEvent(pointer('pointerdown', 100)));
+    act(() => handle.dispatchEvent(pointer('pointermove', 150)));
+    act(() => handle.dispatchEvent(pointer('pointerup', 150)));
+    expect(onCommit).toHaveBeenCalledWith(282);
+    expect(onCancel).not.toHaveBeenCalled();
+    mounted.unmount();
+  });
+});
+
 describe('拖拽状态机', () => {
   it('pointerup → lostpointercapture 序列：提交一次、不回退、不再写', () => {
     const mounted = mount(pxHarness());

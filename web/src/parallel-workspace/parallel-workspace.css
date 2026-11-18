@@ -1,0 +1,643 @@
+/* 并行工作区呈现层（parallel-orchestration-console D10）。
+ * 页面以 --parallel-column-width 提供实际桌面宽度；窄屏仅临时覆盖几何，不改持久化值。
+ * Navigator 必须作为 .parallel-workspace 与 .parallel-columns 的兄弟节点，置于横滚容器之外。 */
+
+.parallel-workspace {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.parallel-workspace-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.parallel-workspace-heading {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.parallel-workspace-title {
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parallel-workspace-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* ---------- 常驻导航：不属于 .parallel-columns，不随栏位横向滚走 ---------- */
+
+.parallel-column-navigator {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: stretch;
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.parallel-column-navigator-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-right: 1px solid var(--border);
+}
+
+.parallel-column-navigator-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--fg);
+  font: 500 12px/1.4 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.parallel-column-navigator-step:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.parallel-column-navigator-step:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.parallel-column-navigator-position {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 76px;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.parallel-column-navigator-position strong {
+  color: var(--fg);
+  font: 600 12px/1.45 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.parallel-column-navigator-list {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.parallel-column-navigator-item {
+  flex: 1 0 180px;
+  min-width: 0;
+  max-width: 300px;
+}
+
+.parallel-column-navigator-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-height: 48px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.parallel-column-navigator-button:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.parallel-column-navigator-button[aria-current='location'] {
+  border-color: color-mix(in oklch, var(--accent) 42%, var(--border));
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.parallel-column-navigator-button[data-unavailable='true'] {
+  border-style: dashed;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.parallel-column-navigator-index {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  padding-top: 2px;
+  color: var(--muted);
+  font: 500 10px/1.5 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.parallel-column-navigator-identity {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.parallel-column-navigator-task,
+.parallel-column-navigator-project {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parallel-column-navigator-task {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.parallel-column-navigator-project {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.parallel-column-navigator-state {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 46%;
+}
+
+.parallel-column-navigator-state .od-agent {
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.parallel-column-navigator-attention {
+  min-width: 17px;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in oklch, var(--accent) 28%, var(--border));
+  border-radius: 999px;
+  background: var(--info-soft);
+  color: var(--accent);
+  font: 600 10px/1.4 var(--font-mono);
+  text-align: center;
+}
+
+.parallel-column-navigator-unavailable {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parallel-column-navigator-empty {
+  align-self: center;
+  padding: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ---------- 桌面栏位：横滚属于本容器，终端纵向滚动规则不在此覆盖 ---------- */
+
+.parallel-columns {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.parallel-column {
+  flex: 0 0 var(--parallel-column-width, 560px);
+  display: flex;
+  flex-direction: column;
+  width: var(--parallel-column-width, 560px);
+  min-width: 560px;
+  max-width: 1200px;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--bg);
+}
+
+.parallel-column.parallel-column-active {
+  border-color: color-mix(in oklch, var(--accent) 34%, var(--border));
+}
+
+.parallel-columns > .od-resize-handle.parallel-column-resize-handle {
+  flex: 0 0 6px;
+  width: 6px;
+  min-width: 6px;
+  border: 0;
+  background: var(--surface);
+}
+
+.parallel-columns > .od-resize-handle.parallel-column-resize-handle:hover,
+.parallel-columns > .od-resize-handle.parallel-column-resize-handle:focus-visible {
+  background: var(--accent-soft);
+}
+
+/* ---------- 栏头：项目/分支先中间省略，任务名最后才尾部截断 ---------- */
+
+.parallel-column-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.parallel-column-identity {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.parallel-column-task-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.parallel-column-task-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parallel-column-status {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.parallel-column-status .od-agent {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.parallel-column-attention-count {
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--info-soft);
+  color: var(--accent);
+  font: 600 10px/1.5 var(--font-mono);
+  text-align: center;
+}
+
+.parallel-column-context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--muted);
+  font: 10.5px/1.45 var(--font-mono);
+}
+
+.parallel-column-project,
+.parallel-column-branch {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.parallel-column-branch {
+  color: color-mix(in oklch, var(--muted) 82%, var(--fg));
+}
+
+/* 中间省略结构：外层提供 title 与 aria-label 完整文本，两个内层片段均 aria-hidden。
+ * head 收缩并尾部省略，tail 始终保留，因此空间先消耗项目/分支而非任务名。 */
+.parallel-column-middle-ellipsis {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.parallel-column-middle-ellipsis-head {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parallel-column-middle-ellipsis-tail {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.parallel-column-header-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 既有 .tabstrip-scroll 独立拥有横向溢出；栏头与工作区不代替它滚动。 */
+.parallel-column .tabstrip {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.parallel-column .tabstrip-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+
+/* ---------- 终端、占位与栏内持久提示 ---------- */
+
+.parallel-column-terminal {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
+
+/* 仅真实终端 textarea 在 TerminalView 中打出的属性触发强调；不得改成栏级 :focus-within。 */
+.parallel-column:has(.terminal-host[data-terminal-input-focused]) .parallel-column-terminal {
+  outline-color: var(--accent);
+}
+
+.parallel-column-placeholder {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  padding: 28px 20px;
+  overflow-y: auto;
+  background: var(--surface);
+  color: var(--muted);
+  text-align: center;
+}
+
+.parallel-column-placeholder-title {
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.parallel-column-placeholder-description {
+  max-width: 42ch;
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.parallel-column-placeholder--missing {
+  border-top: 2px solid var(--border-strong);
+}
+
+.parallel-column-placeholder--unresolved {
+  border-top: 2px solid var(--warn);
+}
+
+.parallel-column-placeholder--inactive {
+  border-top: 2px solid var(--muted);
+}
+
+.parallel-column-notice,
+.parallel-column-takeover {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-bottom: 1px solid color-mix(in oklch, var(--warn) 30%, var(--border));
+  background: var(--warn-soft);
+  color: color-mix(in oklch, var(--warn) 55%, var(--mix-dark));
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.parallel-column-notice-message,
+.parallel-column-takeover-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.parallel-column-notice-dismiss {
+  flex: 0 0 auto;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: 13px/1.4 var(--font-ui);
+  cursor: pointer;
+}
+
+.parallel-column-notice-dismiss:hover {
+  border-color: color-mix(in oklch, var(--warn) 35%, var(--border));
+  background: color-mix(in oklch, var(--warn) 10%, var(--bg));
+}
+
+.parallel-column-takeover {
+  align-items: center;
+  border-bottom-color: color-mix(in oklch, var(--danger) 25%, var(--border));
+  background: var(--danger-soft);
+  color: color-mix(in oklch, var(--danger) 65%, var(--mix-dark));
+}
+
+/* 接管操作只由 ParallelColumn 父层拥有；TerminalView 必须 suppressTakeoverOverlay。 */
+.parallel-column-takeover-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.parallel-workspace-notices {
+  flex: 0 0 auto;
+  padding: 8px 12px 0;
+}
+
+.parallel-workspace-storage-warning {
+  margin: 0;
+  border: 1px solid color-mix(in oklch, var(--warn) 32%, var(--border));
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+  color: color-mix(in oklch, var(--warn) 55%, var(--mix-dark));
+  padding: 8px 10px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.parallel-workspace-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 32px 20px;
+  overflow-y: auto;
+  color: var(--muted);
+  text-align: center;
+}
+
+.parallel-workspace-empty-title {
+  color: var(--fg);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.parallel-workspace-empty-description {
+  max-width: 48ch;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+/* ---------- ≤767px：同一 React 树仅改变几何；非当前栏仍由页面保持挂载 ---------- */
+
+@media (max-width: 767px) {
+  .parallel-workspace-header {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .parallel-workspace-actions {
+    width: 100%;
+    margin-left: 0;
+    overflow-x: auto;
+  }
+
+  .parallel-column-navigator {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .parallel-column-navigator-controls {
+    justify-content: space-between;
+    padding: 6px 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .parallel-column-navigator-position {
+    flex: 1 1 auto;
+  }
+
+  .parallel-column-navigator-list {
+    padding: 6px 8px 8px;
+  }
+
+  .parallel-column-navigator-item {
+    flex: 0 0 min(76vw, 250px);
+    max-width: none;
+  }
+
+  .parallel-column-navigator-step {
+    min-height: 35px;
+  }
+
+  .parallel-columns {
+    overflow-x: hidden;
+    overscroll-behavior-x: contain;
+  }
+
+  .parallel-column {
+    display: none;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    border-right: 0;
+    border-left: 0;
+  }
+
+  .parallel-column.parallel-column-current {
+    display: flex;
+  }
+
+  .parallel-columns > .od-resize-handle.parallel-column-resize-handle {
+    display: none;
+  }
+
+  .parallel-column-header {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .parallel-column-takeover {
+    flex-wrap: wrap;
+  }
+}
