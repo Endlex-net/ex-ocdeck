@@ -1,0 +1,3666 @@
+{
+  "harness": "chrome-functional",
+  "task": "task4.3 Chrome leg",
+  "startedAt": "2026-11-18T21:27:56+0900",
+  "server": {
+    "baseUrl": "http://127.0.0.1:8799",
+    "pid": 2575,
+    "wsBase": "ws://127.0.0.1:8799"
+  },
+  "fixture": {
+    "terminals": [
+      {
+        "name": "p2-alpha",
+        "taskID": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+        "shellID": "ocdeck-36a74a26a68db9abcf6d2b8b00cfc6e5-shell-9"
+      },
+      {
+        "name": "p2-beta",
+        "taskID": "3e569b7bc5eb548e3ef508391210dd35",
+        "shellID": "ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5"
+      },
+      {
+        "name": "p2-gamma",
+        "taskID": "840f17dbeb98c4ef9402007c3c409d4f",
+        "shellID": "ocdeck-840f17dbeb98c4ef9402007c3c409d4f-shell-5"
+      },
+      {
+        "name": "p2-delta",
+        "taskID": "a16447c92954a32ce9e7094b52318c09",
+        "shellID": "ocdeck-a16447c92954a32ce9e7094b52318c09-shell-5"
+      }
+    ]
+  },
+  "phases": [
+    {
+      "name": "setup",
+      "startedAt": 0.0,
+      "notes": {},
+      "endedAt": 0.214,
+      "durationS": 0.214
+    },
+    {
+      "name": "P1 four terminal WS + output",
+      "startedAt": 0.215,
+      "notes": {
+        "connIds": {
+          "p2-alpha": "fd0c3b7e-58b2-4635-a975-195e1200a45b",
+          "p2-beta": "1666d8c5-aac0-4869-9d9f-274ed9e5cc64",
+          "p2-gamma": "3eb3fb39-ebdb-4b30-b4e5-676aa76d0ccb",
+          "p2-delta": "53a59f0c-3ac1-47ca-bc3c-87f1c94f9daf"
+        }
+      },
+      "endedAt": 3.018,
+      "durationS": 2.803
+    },
+    {
+      "name": "P2 100x /api/v1/server/status, concurrency 2",
+      "startedAt": 3.019,
+      "notes": {},
+      "endedAt": 3.114,
+      "durationS": 0.095
+    },
+    {
+      "name": "P3 two columns offscreen, scroll back",
+      "startedAt": 3.115,
+      "notes": {
+        "scrollBackVisual": {
+          "clip": {
+            "x": 238,
+            "y": 96,
+            "w": 559,
+            "h": 672
+          },
+          "domRows": null,
+          "domMaxSeq": null,
+          "distinctColors": 1682,
+          "pngPath": "chrome-functional-artifacts/p3-scroll-back-col1.png"
+        },
+        "ws": {
+          "createdDelta": 0,
+          "closedDelta": 0
+        }
+      },
+      "endedAt": 12.884,
+      "durationS": 9.769
+    },
+    {
+      "name": "P4 AI -> Shell -> AI on column 2",
+      "startedAt": 12.886,
+      "notes": {
+        "column2": {
+          "aiConnId": "930a113e-fe64-4566-820b-bbaa6e87241c",
+          "shellConnIdBefore": "1666d8c5-aac0-4869-9d9f-274ed9e5cc64",
+          "shellConnIdAfter": "00f46427-2c52-4b2f-8eba-6abe68204fce"
+        }
+      },
+      "endedAt": 20.898,
+      "durationS": 8.012
+    },
+    {
+      "name": "P5 width 375 teardown, navigator switch, restore desktop",
+      "startedAt": 20.9,
+      "notes": {
+        "currentAtNarrow": "3e569b7bc5eb548e3ef508391210dd35",
+        "currentAfterSwitch": "840f17dbeb98c4ef9402007c3c409d4f"
+      },
+      "endedAt": 25.858,
+      "durationS": 4.958
+    },
+    {
+      "name": "P6 external attach forces 4009 on current terminal",
+      "startedAt": 25.86,
+      "notes": {
+        "target": {
+          "name": "p2-gamma",
+          "browserConnBeforeTakeover": "9d605e41-51f3-4418-876e-0204ca75fab2",
+          "external": "ffd700f1-c581-42db-bd0d-51d2d3669fa3",
+          "takeover": "dffafa5b-f605-41d9-a505-2dcf23998e94"
+        },
+        "external": {
+          "bin": 1255,
+          "bytes": 498135,
+          "text": 0,
+          "seqMax": 85028
+        }
+      },
+      "endedAt": 55.407,
+      "durationS": 29.547
+    }
+  ],
+  "events": {
+    "wsCreated": 12,
+    "wsClosed": 8,
+    "wsFrameSent": 87,
+    "wsFrameReceived": 11473,
+    "wsFrameError": 0,
+    "httpSummary": {
+      "GET /api/v1/projects": {
+        "count": 2,
+        "statuses": {
+          "200": 2
+        },
+        "failed": 0,
+        "open": 0
+      },
+      "GET /api/v1/server/status": {
+        "count": 102,
+        "statuses": {
+          "200": 102
+        },
+        "failed": 0,
+        "open": 0
+      },
+      "GET /api/v1/palette/config": {
+        "count": 1,
+        "statuses": {
+          "200": 1
+        },
+        "failed": 0,
+        "open": 0
+      },
+      "GET /api/v1/tasks/:id/terminals": {
+        "count": 4,
+        "statuses": {
+          "200": 4
+        },
+        "failed": 0,
+        "open": 0
+      },
+      "GET /api/v1/projects/stream": {
+        "count": 1,
+        "statuses": {
+          "failed": 1
+        },
+        "failed": 1,
+        "open": 0
+      }
+    },
+    "frameErrors": []
+  },
+  "chrome": {
+    "binary": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "browser": "Chrome/157.0.8103.79",
+    "protocolVersion": "1.3",
+    "port": 9223,
+    "profileDir": "/var/folders/yk/5bvypw1121s2h7mf08c1x0pr0000gn/T/ocd-par2/chrome-functional-profile",
+    "headless": true
+  },
+  "negotiatedServer": {
+    "pageOrigin": "http://127.0.0.1:8799",
+    "route": "#/parallel",
+    "wsBase": "ws://127.0.0.1:8799"
+  },
+  "checks": [
+    {
+      "id": "S0.server",
+      "description": "fixture server /api/v1/server/status reachable with token",
+      "pass": true,
+      "detail": 200
+    },
+    {
+      "id": "S0.chrome",
+      "description": "system Chrome major version is 157",
+      "pass": true,
+      "detail": "Chrome/157.0.8103.79"
+    },
+    {
+      "id": "S0.dom",
+      "description": "parallel page renders four columns from seeded version1 layout",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "P1.1",
+      "description": "four shell terminal WS each authenticated (auth_ok connId)",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "P1.2.p2-alpha",
+      "description": "p2-alpha connId is UUID and single open WS",
+      "pass": true,
+      "detail": "fd0c3b7e-58b2-4635-a975-195e1200a45b"
+    },
+    {
+      "id": "P1.3.p2-alpha",
+      "description": "p2-alpha output advancing (frames and sequence)",
+      "pass": true,
+      "detail": {
+        "seqMax": [
+          0,
+          80603
+        ],
+        "binIn": [
+          0,
+          159
+        ]
+      }
+    },
+    {
+      "id": "P1.2.p2-beta",
+      "description": "p2-beta connId is UUID and single open WS",
+      "pass": true,
+      "detail": "1666d8c5-aac0-4869-9d9f-274ed9e5cc64"
+    },
+    {
+      "id": "P1.3.p2-beta",
+      "description": "p2-beta output advancing (frames and sequence)",
+      "pass": true,
+      "detail": {
+        "seqMax": [
+          0,
+          80603
+        ],
+        "binIn": [
+          0,
+          159
+        ]
+      }
+    },
+    {
+      "id": "P1.2.p2-gamma",
+      "description": "p2-gamma connId is UUID and single open WS",
+      "pass": true,
+      "detail": "3eb3fb39-ebdb-4b30-b4e5-676aa76d0ccb"
+    },
+    {
+      "id": "P1.3.p2-gamma",
+      "description": "p2-gamma output advancing (frames and sequence)",
+      "pass": true,
+      "detail": {
+        "seqMax": [
+          0,
+          80602
+        ],
+        "binIn": [
+          0,
+          159
+        ]
+      }
+    },
+    {
+      "id": "P1.2.p2-delta",
+      "description": "p2-delta connId is UUID and single open WS",
+      "pass": true,
+      "detail": "53a59f0c-3ac1-47ca-bc3c-87f1c94f9daf"
+    },
+    {
+      "id": "P1.3.p2-delta",
+      "description": "p2-delta output advancing (frames and sequence)",
+      "pass": true,
+      "detail": {
+        "seqMax": [
+          0,
+          80602
+        ],
+        "binIn": [
+          0,
+          159
+        ]
+      }
+    },
+    {
+      "id": "P1.4",
+      "description": "no shell WS closed during startup",
+      "pass": true,
+      "detail": 0
+    },
+    {
+      "id": "P2.1",
+      "description": "100 requests issued",
+      "pass": true,
+      "detail": 100
+    },
+    {
+      "id": "P2.2",
+      "description": "every status request returned HTTP 200",
+      "pass": true,
+      "detail": {
+        "200": 100
+      }
+    },
+    {
+      "id": "P2.3",
+      "description": "no request timed out (5s AbortSignal)",
+      "pass": true,
+      "detail": 0
+    },
+    {
+      "id": "P2.4",
+      "description": "p95 latency under 500 ms",
+      "pass": true,
+      "detail": 4
+    },
+    {
+      "id": "P2.5.p2-alpha",
+      "description": "p2-alpha output continued during the load",
+      "pass": true,
+      "detail": {
+        "seqMax": [
+          80603,
+          80613
+        ]
+      }
+    },
+    {
+      "id": "P2.5.p2-beta",
+      "description": "p2-beta output continued during the load",
+      "pass": true,
+      "detail": {
+        "seqMax": [
+          80603,
+          80612
+        ]
+      }
+    },
+    {
+      "id": "P2.5.p2-gamma",
+      "description": "p2-gamma output continued during the load",
+      "pass": true,
+      "detail": {
+        "seqMax": [
+          80602,
+          80612
+        ]
+      }
+    },
+    {
+      "id": "P2.5.p2-delta",
+      "description": "p2-delta output continued during the load",
+      "pass": true,
+      "detail": {
+        "seqMax": [
+          80602,
+          80611
+        ]
+      }
+    },
+    {
+      "id": "P2.6",
+      "description": "no shell WS closed during the load",
+      "pass": true,
+      "detail": 0
+    },
+    {
+      "id": "P3.1",
+      "description": "exactly columns 1 and 2 are completely offscreen",
+      "pass": true,
+      "detail": {
+        "offscreen": [
+          "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "3e569b7bc5eb548e3ef508391210dd35"
+        ],
+        "scrollLeft": 1132
+      }
+    },
+    {
+      "id": "P3.2",
+      "description": "no WS created or closed while columns 1-2 offscreen",
+      "pass": true,
+      "detail": []
+    },
+    {
+      "id": "P3.3.p2-alpha",
+      "description": "p2-alpha connId stable and WS open",
+      "pass": true,
+      "detail": {
+        "connId": "fd0c3b7e-58b2-4635-a975-195e1200a45b"
+      }
+    },
+    {
+      "id": "P3.4.p2-alpha",
+      "description": "p2-alpha output frames continue",
+      "pass": true,
+      "detail": {
+        "seqMax": [
+          80731,
+          81329
+        ],
+        "binIn": [
+          239,
+          613
+        ]
+      }
+    },
+    {
+      "id": "P3.3.p2-beta",
+      "description": "p2-beta connId stable and WS open",
+      "pass": true,
+      "detail": {
+        "connId": "1666d8c5-aac0-4869-9d9f-274ed9e5cc64"
+      }
+    },
+    {
+      "id": "P3.4.p2-beta",
+      "description": "p2-beta output frames continue",
+      "pass": true,
+      "detail": {
+        "seqMax": [
+          80731,
+          81329
+        ],
+        "binIn": [
+          239,
+          613
+        ]
+      }
+    },
+    {
+      "id": "P3.3.p2-gamma",
+      "description": "p2-gamma connId stable and WS open",
+      "pass": true,
+      "detail": {
+        "connId": "3eb3fb39-ebdb-4b30-b4e5-676aa76d0ccb"
+      }
+    },
+    {
+      "id": "P3.4.p2-gamma",
+      "description": "p2-gamma output frames continue",
+      "pass": true,
+      "detail": {
+        "seqMax": [
+          80730,
+          81330
+        ],
+        "binIn": [
+          239,
+          614
+        ]
+      }
+    },
+    {
+      "id": "P3.3.p2-delta",
+      "description": "p2-delta connId stable and WS open",
+      "pass": true,
+      "detail": {
+        "connId": "53a59f0c-3ac1-47ca-bc3c-87f1c94f9daf"
+      }
+    },
+    {
+      "id": "P3.4.p2-delta",
+      "description": "p2-delta output frames continue",
+      "pass": true,
+      "detail": {
+        "seqMax": [
+          80729,
+          81329
+        ],
+        "binIn": [
+          239,
+          614
+        ]
+      }
+    },
+    {
+      "id": "P3.5",
+      "description": "scrolled back to first column",
+      "pass": true,
+      "detail": 0
+    },
+    {
+      "id": "P3.6",
+      "description": "scrolled-back column 1 shows current buffered output",
+      "pass": true,
+      "detail": {
+        "domRows": null,
+        "domMaxSeq": null,
+        "lastWsSeq": 81575,
+        "distinctColors": 1682
+      }
+    },
+    {
+      "id": "P4.1",
+      "description": "column 2 AI TUI WS created and authenticated",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "P4.2",
+      "description": "column 2 shell WS closed on switch to AI",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "P4.3.p2-alpha",
+      "description": "p2-alpha WS and connId unchanged during AI switch, output continues",
+      "pass": true,
+      "detail": {
+        "connId": "fd0c3b7e-58b2-4635-a975-195e1200a45b"
+      }
+    },
+    {
+      "id": "P4.3.p2-gamma",
+      "description": "p2-gamma WS and connId unchanged during AI switch, output continues",
+      "pass": true,
+      "detail": {
+        "connId": "3eb3fb39-ebdb-4b30-b4e5-676aa76d0ccb"
+      }
+    },
+    {
+      "id": "P4.3.p2-delta",
+      "description": "p2-delta WS and connId unchanged during AI switch, output continues",
+      "pass": true,
+      "detail": {
+        "connId": "53a59f0c-3ac1-47ca-bc3c-87f1c94f9daf"
+      }
+    },
+    {
+      "id": "P4.4",
+      "description": "column 2 shell WS recreated with new connId",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "P4.5",
+      "description": "column 2 AI WS closed on switch back to shell",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "P4.6.p2-alpha",
+      "description": "p2-alpha WS and connId unchanged after switch back, output continues",
+      "pass": true,
+      "detail": {
+        "connId": "fd0c3b7e-58b2-4635-a975-195e1200a45b"
+      }
+    },
+    {
+      "id": "P4.6.p2-gamma",
+      "description": "p2-gamma WS and connId unchanged after switch back, output continues",
+      "pass": true,
+      "detail": {
+        "connId": "3eb3fb39-ebdb-4b30-b4e5-676aa76d0ccb"
+      }
+    },
+    {
+      "id": "P4.6.p2-delta",
+      "description": "p2-delta WS and connId unchanged after switch back, output continues",
+      "pass": true,
+      "detail": {
+        "connId": "53a59f0c-3ac1-47ca-bc3c-87f1c94f9daf"
+      }
+    },
+    {
+      "id": "P5.1",
+      "description": "exactly one current column after width 375",
+      "pass": true,
+      "detail": "3e569b7bc5eb548e3ef508391210dd35"
+    },
+    {
+      "id": "P5.2",
+      "description": "only the current column terminal WS remains open",
+      "pass": true,
+      "detail": [
+        "/ws/terminal/shell/ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5"
+      ]
+    },
+    {
+      "id": "P5.3.p2-alpha",
+      "description": "p2-alpha WS closed by narrow teardown",
+      "pass": true,
+      "detail": [
+        20.924
+      ]
+    },
+    {
+      "id": "P5.3.p2-gamma",
+      "description": "p2-gamma WS closed by narrow teardown",
+      "pass": true,
+      "detail": [
+        20.924
+      ]
+    },
+    {
+      "id": "P5.3.p2-delta",
+      "description": "p2-delta WS closed by narrow teardown",
+      "pass": true,
+      "detail": [
+        20.924
+      ]
+    },
+    {
+      "id": "P5.4",
+      "description": "no process termination: four shells still listed, server healthy",
+      "pass": true,
+      "detail": {
+        "terminals": {
+          "p2-alpha": true,
+          "p2-beta": true,
+          "p2-gamma": true,
+          "p2-delta": true
+        },
+        "status": 200
+      }
+    },
+    {
+      "id": "P5.6",
+      "description": "navigator switch moves current column",
+      "pass": true,
+      "detail": {
+        "from": "3e569b7bc5eb548e3ef508391210dd35",
+        "to": "840f17dbeb98c4ef9402007c3c409d4f"
+      }
+    },
+    {
+      "id": "P5.7",
+      "description": "new current column WS authenticated; previous current closed",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "P5.8",
+      "description": "new current WS output continues and not behind pre-switch sequence",
+      "pass": true,
+      "detail": {
+        "seqMax": 82625,
+        "previousSeq": 82402
+      }
+    },
+    {
+      "id": "P5.9",
+      "description": "restore desktop: all four columns reconnect, authenticated",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "P5.10.p2-alpha",
+      "description": "p2-alpha output continues after restore",
+      "pass": true,
+      "detail": {
+        "seqMax": 82886
+      }
+    },
+    {
+      "id": "P5.10.p2-beta",
+      "description": "p2-beta output continues after restore",
+      "pass": true,
+      "detail": {
+        "seqMax": 82886
+      }
+    },
+    {
+      "id": "P5.10.p2-gamma",
+      "description": "p2-gamma output continues after restore",
+      "pass": true,
+      "detail": {
+        "seqMax": 82886
+      }
+    },
+    {
+      "id": "P5.10.p2-delta",
+      "description": "p2-delta output continues after restore",
+      "pass": true,
+      "detail": {
+        "seqMax": 82885
+      }
+    },
+    {
+      "id": "P6.1",
+      "description": "external raw client authenticated on current terminal",
+      "pass": true,
+      "detail": "ffd700f1-c581-42db-bd0d-51d2d3669fa3"
+    },
+    {
+      "id": "P6.2",
+      "description": "browser terminal WS closed with 4009",
+      "pass": true,
+      "detail": {
+        "code": 4009,
+        "reason": "replaced by new connection"
+      }
+    },
+    {
+      "id": "P6.3",
+      "description": "takeover UI only in the target column",
+      "pass": true,
+      "detail": "840f17dbeb98c4ef9402007c3c409d4f"
+    },
+    {
+      "id": "P6.4",
+      "description": "no automatic new browser WS/connId for target during 20s hold",
+      "pass": true,
+      "detail": 0
+    },
+    {
+      "id": "P6.5",
+      "description": "external client still attached and receiving output during hold",
+      "pass": true,
+      "detail": {
+        "bin": 1255,
+        "seqMax": 85028
+      }
+    },
+    {
+      "id": "P6.6.p2-alpha",
+      "description": "p2-alpha unaffected by takeover (same connId, output continues)",
+      "pass": true,
+      "detail": {
+        "connId": "ad90d7d6-cad0-40c1-8637-75c5731797b5"
+      }
+    },
+    {
+      "id": "P6.6.p2-beta",
+      "description": "p2-beta unaffected by takeover (same connId, output continues)",
+      "pass": true,
+      "detail": {
+        "connId": "dbe9b83f-46b9-4e54-a7cf-c513edc08b84"
+      }
+    },
+    {
+      "id": "P6.6.p2-delta",
+      "description": "p2-delta unaffected by takeover (same connId, output continues)",
+      "pass": true,
+      "detail": {
+        "connId": "ee06ac84-8421-46df-83b7-7d1948762cbf"
+      }
+    },
+    {
+      "id": "P6.7",
+      "description": "closing external client does not auto-retake the terminal",
+      "pass": true,
+      "detail": 0
+    },
+    {
+      "id": "P6.8",
+      "description": "explicit takeover opens exactly one new browser WS",
+      "pass": true,
+      "detail": 1
+    },
+    {
+      "id": "P6.9",
+      "description": "takeover connId is new (not browser-old or external)",
+      "pass": true,
+      "detail": "dffafa5b-f605-41d9-a505-2dcf23998e94"
+    },
+    {
+      "id": "P6.10",
+      "description": "takeover UI removed after explicit takeover",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "P6.11.p2-alpha",
+      "description": "p2-alpha still unaffected after takeover",
+      "pass": true,
+      "detail": {
+        "connId": "ad90d7d6-cad0-40c1-8637-75c5731797b5"
+      }
+    },
+    {
+      "id": "P6.11.p2-beta",
+      "description": "p2-beta still unaffected after takeover",
+      "pass": true,
+      "detail": {
+        "connId": "dbe9b83f-46b9-4e54-a7cf-c513edc08b84"
+      }
+    },
+    {
+      "id": "P6.11.p2-delta",
+      "description": "p2-delta still unaffected after takeover",
+      "pass": true,
+      "detail": {
+        "connId": "ee06ac84-8421-46df-83b7-7d1948762cbf"
+      }
+    },
+    {
+      "id": "F.server",
+      "description": "fixture server still running and healthy after harness",
+      "pass": true,
+      "detail": {
+        "pid": 2575,
+        "status": 200
+      }
+    },
+    {
+      "id": "F.chrome",
+      "description": "harness Chrome closed (no processes on the functional profile after up to 15 s)",
+      "pass": true,
+      "detail": 0
+    }
+  ],
+  "checksTotal": 75,
+  "checksFailed": 0,
+  "websocket": [
+    {
+      "requestId": "6424.16",
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-840f17dbeb98c4ef9402007c3c409d4f-shell-5",
+      "path": "/ws/terminal/shell/ocdeck-840f17dbeb98c4ef9402007c3c409d4f-shell-5",
+      "createdAt": 0.299,
+      "closedAt": 20.924,
+      "connId": "3eb3fb39-ebdb-4b30-b4e5-676aa76d0ccb",
+      "authOkAt": 0.496,
+      "textIn": 1,
+      "binIn": 1272,
+      "bytesIn": 559738,
+      "seqHits": 2204,
+      "seqMax": 82391,
+      "sent": {
+        "text:auth": 1,
+        "text:resize": 1,
+        "binary": 5
+      },
+      "samples": [
+        [
+          0.52,
+          1,
+          80349
+        ],
+        [
+          1.023,
+          35,
+          80404
+        ],
+        [
+          1.535,
+          67,
+          80455
+        ],
+        [
+          2.048,
+          99,
+          80506
+        ],
+        [
+          2.566,
+          131,
+          80557
+        ],
+        [
+          3.07,
+          163,
+          80608
+        ],
+        [
+          3.583,
+          195,
+          80660
+        ],
+        [
+          4.095,
+          227,
+          80711
+        ],
+        [
+          4.609,
+          259,
+          80762
+        ],
+        [
+          5.122,
+          291,
+          80813
+        ],
+        [
+          5.631,
+          323,
+          80864
+        ],
+        [
+          6.143,
+          355,
+          80916
+        ],
+        [
+          6.655,
+          387,
+          80967
+        ],
+        [
+          7.167,
+          419,
+          81018
+        ],
+        [
+          7.679,
+          451,
+          81069
+        ],
+        [
+          8.191,
+          483,
+          81121
+        ],
+        [
+          8.702,
+          515,
+          81172
+        ],
+        [
+          9.215,
+          547,
+          81223
+        ],
+        [
+          9.726,
+          579,
+          81274
+        ],
+        [
+          10.239,
+          611,
+          81325
+        ],
+        [
+          10.75,
+          643,
+          81377
+        ],
+        [
+          11.252,
+          674,
+          81426
+        ],
+        [
+          11.759,
+          706,
+          81477
+        ],
+        [
+          12.282,
+          734,
+          81522
+        ],
+        [
+          12.798,
+          765,
+          81575
+        ],
+        [
+          13.308,
+          798,
+          81630
+        ],
+        [
+          13.809,
+          831,
+          81682
+        ],
+        [
+          14.336,
+          856,
+          81722
+        ],
+        [
+          14.846,
+          894,
+          81786
+        ],
+        [
+          15.359,
+          926,
+          81837
+        ],
+        [
+          15.871,
+          958,
+          81888
+        ],
+        [
+          16.383,
+          990,
+          81940
+        ],
+        [
+          16.895,
+          1022,
+          81991
+        ],
+        [
+          17.407,
+          1054,
+          82042
+        ],
+        [
+          17.918,
+          1086,
+          82093
+        ],
+        [
+          18.43,
+          1118,
+          82145
+        ],
+        [
+          18.942,
+          1150,
+          82196
+        ],
+        [
+          19.454,
+          1182,
+          82247
+        ],
+        [
+          19.967,
+          1214,
+          82298
+        ],
+        [
+          20.478,
+          1246,
+          82349
+        ]
+      ]
+    },
+    {
+      "requestId": "6424.17",
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5",
+      "path": "/ws/terminal/shell/ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5",
+      "createdAt": 0.313,
+      "closedAt": 14.341,
+      "connId": "1666d8c5-aac0-4869-9d9f-274ed9e5cc64",
+      "authOkAt": 0.496,
+      "textIn": 1,
+      "binIn": 857,
+      "bytesIn": 364995,
+      "seqHits": 1430,
+      "seqMax": 81726,
+      "sent": {
+        "text:auth": 1,
+        "text:resize": 1,
+        "binary": 5
+      },
+      "samples": [
+        [
+          0.521,
+          1,
+          80350
+        ],
+        [
+          1.025,
+          35,
+          80404
+        ],
+        [
+          1.537,
+          67,
+          80456
+        ],
+        [
+          2.049,
+          99,
+          80507
+        ],
+        [
+          2.566,
+          131,
+          80558
+        ],
+        [
+          3.073,
+          163,
+          80609
+        ],
+        [
+          3.586,
+          195,
+          80660
+        ],
+        [
+          4.097,
+          227,
+          80712
+        ],
+        [
+          4.609,
+          259,
+          80763
+        ],
+        [
+          5.122,
+          291,
+          80814
+        ],
+        [
+          5.622,
+          322,
+          80864
+        ],
+        [
+          6.129,
+          354,
+          80915
+        ],
+        [
+          6.641,
+          386,
+          80966
+        ],
+        [
+          7.153,
+          418,
+          81017
+        ],
+        [
+          7.655,
+          449,
+          81067
+        ],
+        [
+          8.161,
+          481,
+          81118
+        ],
+        [
+          8.663,
+          512,
+          81168
+        ],
+        [
+          9.169,
+          544,
+          81219
+        ],
+        [
+          9.681,
+          576,
+          81270
+        ],
+        [
+          10.193,
+          608,
+          81321
+        ],
+        [
+          10.705,
+          640,
+          81372
+        ],
+        [
+          11.217,
+          672,
+          81424
+        ],
+        [
+          11.729,
+          704,
+          81475
+        ],
+        [
+          12.289,
+          734,
+          81523
+        ],
+        [
+          12.798,
+          765,
+          81575
+        ],
+        [
+          13.308,
+          798,
+          81631
+        ],
+        [
+          13.811,
+          830,
+          81683
+        ],
+        [
+          14.336,
+          855,
+          81723
+        ]
+      ]
+    },
+    {
+      "requestId": "6424.18",
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-36a74a26a68db9abcf6d2b8b00cfc6e5-shell-9",
+      "path": "/ws/terminal/shell/ocdeck-36a74a26a68db9abcf6d2b8b00cfc6e5-shell-9",
+      "createdAt": 0.325,
+      "closedAt": 20.924,
+      "connId": "fd0c3b7e-58b2-4635-a975-195e1200a45b",
+      "authOkAt": 0.496,
+      "textIn": 1,
+      "binIn": 1272,
+      "bytesIn": 559755,
+      "seqHits": 2204,
+      "seqMax": 82392,
+      "sent": {
+        "text:auth": 1,
+        "text:resize": 1,
+        "binary": 5
+      },
+      "samples": [
+        [
+          0.521,
+          1,
+          80350
+        ],
+        [
+          1.026,
+          35,
+          80405
+        ],
+        [
+          1.538,
+          67,
+          80456
+        ],
+        [
+          2.05,
+          99,
+          80507
+        ],
+        [
+          2.566,
+          131,
+          80558
+        ],
+        [
+          3.075,
+          163,
+          80609
+        ],
+        [
+          3.586,
+          195,
+          80661
+        ],
+        [
+          4.098,
+          227,
+          80712
+        ],
+        [
+          4.61,
+          259,
+          80763
+        ],
+        [
+          5.123,
+          291,
+          80814
+        ],
+        [
+          5.634,
+          323,
+          80865
+        ],
+        [
+          6.146,
+          355,
+          80917
+        ],
+        [
+          6.658,
+          387,
+          80968
+        ],
+        [
+          7.17,
+          419,
+          81019
+        ],
+        [
+          7.682,
+          451,
+          81070
+        ],
+        [
+          8.194,
+          483,
+          81121
+        ],
+        [
+          8.706,
+          515,
+          81173
+        ],
+        [
+          9.218,
+          547,
+          81224
+        ],
+        [
+          9.73,
+          579,
+          81275
+        ],
+        [
+          10.242,
+          611,
+          81326
+        ],
+        [
+          10.754,
+          643,
+          81377
+        ],
+        [
+          11.266,
+          675,
+          81429
+        ],
+        [
+          11.779,
+          707,
+          81480
+        ],
+        [
+          12.289,
+          734,
+          81523
+        ],
+        [
+          12.798,
+          765,
+          81575
+        ],
+        [
+          13.309,
+          798,
+          81631
+        ],
+        [
+          13.812,
+          830,
+          81683
+        ],
+        [
+          14.334,
+          854,
+          81721
+        ],
+        [
+          14.835,
+          893,
+          81785
+        ],
+        [
+          15.336,
+          924,
+          81835
+        ],
+        [
+          15.842,
+          956,
+          81886
+        ],
+        [
+          16.354,
+          988,
+          81937
+        ],
+        [
+          16.866,
+          1020,
+          81989
+        ],
+        [
+          17.378,
+          1052,
+          82040
+        ],
+        [
+          17.894,
+          1084,
+          82091
+        ],
+        [
+          18.404,
+          1116,
+          82142
+        ],
+        [
+          18.915,
+          1148,
+          82193
+        ],
+        [
+          19.427,
+          1180,
+          82245
+        ],
+        [
+          19.939,
+          1212,
+          82296
+        ],
+        [
+          20.45,
+          1244,
+          82347
+        ]
+      ]
+    },
+    {
+      "requestId": "6424.19",
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-a16447c92954a32ce9e7094b52318c09-shell-5",
+      "path": "/ws/terminal/shell/ocdeck-a16447c92954a32ce9e7094b52318c09-shell-5",
+      "createdAt": 0.355,
+      "closedAt": 20.924,
+      "connId": "53a59f0c-3ac1-47ca-bc3c-87f1c94f9daf",
+      "authOkAt": 0.496,
+      "textIn": 1,
+      "binIn": 1271,
+      "bytesIn": 559482,
+      "seqHits": 2203,
+      "seqMax": 82390,
+      "sent": {
+        "text:auth": 1,
+        "text:resize": 1,
+        "binary": 5
+      },
+      "samples": [
+        [
+          0.521,
+          1,
+          80348
+        ],
+        [
+          1.025,
+          35,
+          80403
+        ],
+        [
+          1.536,
+          67,
+          80454
+        ],
+        [
+          2.049,
+          99,
+          80505
+        ],
+        [
+          2.566,
+          131,
+          80557
+        ],
+        [
+          3.073,
+          163,
+          80608
+        ],
+        [
+          3.585,
+          195,
+          80659
+        ],
+        [
+          4.096,
+          227,
+          80710
+        ],
+        [
+          4.609,
+          259,
+          80761
+        ],
+        [
+          5.122,
+          291,
+          80813
+        ],
+        [
+          5.622,
+          322,
+          80862
+        ],
+        [
+          6.129,
+          354,
+          80914
+        ],
+        [
+          6.64,
+          386,
+          80965
+        ],
+        [
+          7.153,
+          418,
+          81016
+        ],
+        [
+          7.655,
+          449,
+          81066
+        ],
+        [
+          8.161,
+          481,
+          81117
+        ],
+        [
+          8.663,
+          512,
+          81166
+        ],
+        [
+          9.169,
+          544,
+          81217
+        ],
+        [
+          9.681,
+          576,
+          81269
+        ],
+        [
+          10.193,
+          608,
+          81320
+        ],
+        [
+          10.705,
+          640,
+          81371
+        ],
+        [
+          11.217,
+          672,
+          81422
+        ],
+        [
+          11.729,
+          704,
+          81474
+        ],
+        [
+          12.289,
+          734,
+          81521
+        ],
+        [
+          12.798,
+          764,
+          81574
+        ],
+        [
+          13.308,
+          797,
+          81629
+        ],
+        [
+          13.809,
+          829,
+          81682
+        ],
+        [
+          14.336,
+          854,
+          81721
+        ],
+        [
+          14.849,
+          893,
+          81786
+        ],
+        [
+          15.361,
+          925,
+          81837
+        ],
+        [
+          15.873,
+          957,
+          81888
+        ],
+        [
+          16.384,
+          989,
+          81939
+        ],
+        [
+          16.897,
+          1021,
+          81990
+        ],
+        [
+          17.408,
+          1053,
+          82041
+        ],
+        [
+          17.921,
+          1085,
+          82093
+        ],
+        [
+          18.433,
+          1117,
+          82144
+        ],
+        [
+          18.948,
+          1149,
+          82195
+        ],
+        [
+          19.457,
+          1181,
+          82246
+        ],
+        [
+          19.974,
+          1213,
+          82298
+        ],
+        [
+          20.481,
+          1245,
+          82349
+        ]
+      ]
+    },
+    {
+      "requestId": "6424.121",
+      "url": "ws://127.0.0.1:8799/ws/terminal/3e569b7bc5eb548e3ef508391210dd35",
+      "path": "/ws/terminal/3e569b7bc5eb548e3ef508391210dd35",
+      "createdAt": 14.315,
+      "closedAt": 17.835,
+      "connId": "930a113e-fe64-4566-820b-bbaa6e87241c",
+      "authOkAt": 14.694,
+      "textIn": 1,
+      "binIn": 19,
+      "bytesIn": 14190,
+      "seqHits": 0,
+      "seqMax": 0,
+      "sent": {
+        "text:auth": 1,
+        "text:resize": 2,
+        "binary": 5
+      },
+      "samples": [
+        [
+          14.71,
+          1,
+          0
+        ],
+        [
+          15.222,
+          13,
+          0
+        ]
+      ]
+    },
+    {
+      "requestId": "6424.122",
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5",
+      "path": "/ws/terminal/shell/ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5",
+      "createdAt": 17.797,
+      "closedAt": 20.925,
+      "connId": "00f46427-2c52-4b2f-8eba-6abe68204fce",
+      "authOkAt": 17.866,
+      "textIn": 1,
+      "binIn": 189,
+      "bytesIn": 89947,
+      "seqHits": 355,
+      "seqMax": 82393,
+      "sent": {
+        "text:auth": 1,
+        "text:resize": 1,
+        "binary": 5
+      },
+      "samples": [
+        [
+          17.89,
+          1,
+          82090
+        ],
+        [
+          18.394,
+          33,
+          82141
+        ],
+        [
+          18.906,
+          65,
+          82193
+        ],
+        [
+          19.418,
+          97,
+          82244
+        ],
+        [
+          19.932,
+          129,
+          82295
+        ],
+        [
+          20.442,
+          160,
+          82346
+        ]
+      ]
+    },
+    {
+      "requestId": "6424.123",
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5",
+      "path": "/ws/terminal/shell/ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5",
+      "createdAt": 20.924,
+      "closedAt": 21.221,
+      "connId": "f06a6d30-28c8-48b9-a3e8-31790c132545",
+      "authOkAt": 20.941,
+      "textIn": 1,
+      "binIn": 11,
+      "bytesIn": 12457,
+      "seqHits": 44,
+      "seqMax": 82415,
+      "sent": {
+        "text:auth": 1,
+        "text:resize": 2,
+        "binary": 5
+      },
+      "samples": [
+        [
+          20.974,
+          1,
+          82399
+        ]
+      ]
+    },
+    {
+      "requestId": "6424.124",
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-840f17dbeb98c4ef9402007c3c409d4f-shell-5",
+      "path": "/ws/terminal/shell/ocdeck-840f17dbeb98c4ef9402007c3c409d4f-shell-5",
+      "createdAt": 21.145,
+      "closedAt": 27.168,
+      "connId": "9d605e41-51f3-4418-876e-0204ca75fab2",
+      "authOkAt": 21.236,
+      "textIn": 1,
+      "binIn": 370,
+      "bytesIn": 166318,
+      "seqHits": 639,
+      "seqMax": 83017,
+      "sent": {
+        "text:auth": 1,
+        "text:resize": 2,
+        "binary": 5
+      },
+      "samples": [
+        [
+          21.253,
+          1,
+          82427
+        ],
+        [
+          21.765,
+          33,
+          82478
+        ],
+        [
+          22.277,
+          65,
+          82529
+        ],
+        [
+          22.789,
+          97,
+          82580
+        ],
+        [
+          23.3,
+          129,
+          82631
+        ],
+        [
+          23.812,
+          161,
+          82683
+        ],
+        [
+          24.324,
+          193,
+          82734
+        ],
+        [
+          24.836,
+          225,
+          82785
+        ],
+        [
+          25.348,
+          257,
+          82836
+        ],
+        [
+          25.861,
+          289,
+          82887
+        ],
+        [
+          26.373,
+          321,
+          82939
+        ],
+        [
+          26.884,
+          353,
+          82990
+        ]
+      ]
+    },
+    {
+      "requestId": "6424.125",
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-36a74a26a68db9abcf6d2b8b00cfc6e5-shell-9",
+      "path": "/ws/terminal/shell/ocdeck-36a74a26a68db9abcf6d2b8b00cfc6e5-shell-9",
+      "createdAt": 23.275,
+      "closedAt": null,
+      "connId": "ad90d7d6-cad0-40c1-8637-75c5731797b5",
+      "authOkAt": 23.302,
+      "textIn": 1,
+      "binIn": 2005,
+      "bytesIn": 834516,
+      "seqHits": 3264,
+      "seqMax": 85843,
+      "sent": {
+        "text:auth": 1,
+        "text:resize": 1,
+        "binary": 5
+      },
+      "samples": [
+        [
+          23.318,
+          1,
+          82634
+        ],
+        [
+          23.83,
+          33,
+          82685
+        ],
+        [
+          24.341,
+          65,
+          82736
+        ],
+        [
+          24.853,
+          97,
+          82787
+        ],
+        [
+          25.365,
+          129,
+          82838
+        ],
+        [
+          26.006,
+          161,
+          82890
+        ],
+        [
+          26.507,
+          200,
+          82952
+        ],
+        [
+          27.013,
+          232,
+          83003
+        ],
+        [
+          27.526,
+          264,
+          83054
+        ],
+        [
+          28.038,
+          296,
+          83106
+        ],
+        [
+          28.55,
+          328,
+          83157
+        ],
+        [
+          29.062,
+          360,
+          83208
+        ],
+        [
+          29.574,
+          392,
+          83259
+        ],
+        [
+          30.086,
+          424,
+          83310
+        ],
+        [
+          30.598,
+          456,
+          83362
+        ],
+        [
+          31.11,
+          488,
+          83413
+        ],
+        [
+          31.622,
+          520,
+          83464
+        ],
+        [
+          32.134,
+          552,
+          83515
+        ],
+        [
+          32.646,
+          584,
+          83566
+        ],
+        [
+          33.157,
+          616,
+          83618
+        ],
+        [
+          33.67,
+          648,
+          83669
+        ],
+        [
+          34.184,
+          680,
+          83720
+        ],
+        [
+          34.694,
+          712,
+          83771
+        ],
+        [
+          35.206,
+          744,
+          83823
+        ],
+        [
+          35.718,
+          776,
+          83874
+        ],
+        [
+          36.23,
+          808,
+          83925
+        ],
+        [
+          36.742,
+          840,
+          83976
+        ],
+        [
+          37.254,
+          872,
+          84027
+        ],
+        [
+          37.766,
+          904,
+          84078
+        ],
+        [
+          38.278,
+          936,
+          84130
+        ],
+        [
+          38.79,
+          968,
+          84181
+        ],
+        [
+          39.302,
+          1000,
+          84232
+        ],
+        [
+          39.814,
+          1032,
+          84283
+        ],
+        [
+          40.326,
+          1064,
+          84334
+        ],
+        [
+          40.838,
+          1096,
+          84386
+        ],
+        [
+          41.35,
+          1128,
+          84437
+        ],
+        [
+          41.862,
+          1160,
+          84488
+        ],
+        [
+          42.374,
+          1192,
+          84539
+        ],
+        [
+          42.886,
+          1224,
+          84590
+        ],
+        [
+          43.398,
+          1256,
+          84642
+        ],
+        [
+          43.91,
+          1288,
+          84693
+        ],
+        [
+          44.422,
+          1320,
+          84744
+        ],
+        [
+          44.934,
+          1352,
+          84795
+        ],
+        [
+          45.446,
+          1384,
+          84846
+        ],
+        [
+          45.958,
+          1416,
+          84898
+        ],
+        [
+          46.469,
+          1448,
+          84949
+        ],
+        [
+          46.982,
+          1480,
+          85000
+        ],
+        [
+          47.494,
+          1512,
+          85051
+        ],
+        [
+          48.006,
+          1544,
+          85102
+        ],
+        [
+          48.518,
+          1576,
+          85154
+        ],
+        [
+          49.03,
+          1608,
+          85205
+        ],
+        [
+          49.541,
+          1640,
+          85256
+        ],
+        [
+          50.054,
+          1672,
+          85307
+        ],
+        [
+          50.566,
+          1704,
+          85358
+        ],
+        [
+          51.078,
+          1734,
+          85410
+        ],
+        [
+          51.59,
+          1766,
+          85461
+        ],
+        [
+          52.102,
+          1798,
+          85512
+        ],
+        [
+          52.614,
+          1830,
+          85563
+        ],
+        [
+          53.126,
+          1862,
+          85614
+        ],
+        [
+          53.638,
+          1894,
+          85666
+        ],
+        [
+          54.149,
+          1926,
+          85717
+        ],
+        [
+          54.662,
+          1958,
+          85768
+        ],
+        [
+          55.174,
+          1990,
+          85819
+        ]
+      ]
+    },
+    {
+      "requestId": "6424.126",
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5",
+      "path": "/ws/terminal/shell/ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5",
+      "createdAt": 23.275,
+      "closedAt": null,
+      "connId": "dbe9b83f-46b9-4e54-a7cf-c513edc08b84",
+      "authOkAt": 23.298,
+      "textIn": 1,
+      "binIn": 2003,
+      "bytesIn": 838331,
+      "seqHits": 3278,
+      "seqMax": 85843,
+      "sent": {
+        "text:auth": 1,
+        "text:resize": 1,
+        "binary": 5
+      },
+      "samples": [
+        [
+          23.315,
+          1,
+          82633
+        ],
+        [
+          23.83,
+          33,
+          82685
+        ],
+        [
+          24.341,
+          65,
+          82736
+        ],
+        [
+          24.85,
+          97,
+          82787
+        ],
+        [
+          25.362,
+          129,
+          82838
+        ],
+        [
+          26.006,
+          161,
+          82889
+        ],
+        [
+          26.514,
+          201,
+          82953
+        ],
+        [
+          27.027,
+          233,
+          83004
+        ],
+        [
+          27.542,
+          265,
+          83056
+        ],
+        [
+          28.05,
+          297,
+          83107
+        ],
+        [
+          28.562,
+          328,
+          83158
+        ],
+        [
+          29.076,
+          360,
+          83209
+        ],
+        [
+          29.586,
+          392,
+          83260
+        ],
+        [
+          30.098,
+          424,
+          83312
+        ],
+        [
+          30.61,
+          456,
+          83363
+        ],
+        [
+          31.122,
+          488,
+          83414
+        ],
+        [
+          31.634,
+          520,
+          83465
+        ],
+        [
+          32.146,
+          552,
+          83516
+        ],
+        [
+          32.658,
+          584,
+          83568
+        ],
+        [
+          33.17,
+          616,
+          83619
+        ],
+        [
+          33.682,
+          648,
+          83670
+        ],
+        [
+          34.194,
+          680,
+          83721
+        ],
+        [
+          34.706,
+          712,
+          83772
+        ],
+        [
+          35.218,
+          744,
+          83824
+        ],
+        [
+          35.73,
+          776,
+          83875
+        ],
+        [
+          36.242,
+          808,
+          83926
+        ],
+        [
+          36.754,
+          840,
+          83977
+        ],
+        [
+          37.266,
+          872,
+          84028
+        ],
+        [
+          37.778,
+          904,
+          84080
+        ],
+        [
+          38.29,
+          936,
+          84131
+        ],
+        [
+          38.802,
+          968,
+          84182
+        ],
+        [
+          39.314,
+          1000,
+          84233
+        ],
+        [
+          39.826,
+          1032,
+          84284
+        ],
+        [
+          40.338,
+          1064,
+          84336
+        ],
+        [
+          40.85,
+          1096,
+          84387
+        ],
+        [
+          41.362,
+          1128,
+          84438
+        ],
+        [
+          41.874,
+          1160,
+          84489
+        ],
+        [
+          42.386,
+          1192,
+          84540
+        ],
+        [
+          42.898,
+          1224,
+          84592
+        ],
+        [
+          43.41,
+          1256,
+          84643
+        ],
+        [
+          43.922,
+          1288,
+          84694
+        ],
+        [
+          44.434,
+          1320,
+          84745
+        ],
+        [
+          44.946,
+          1352,
+          84797
+        ],
+        [
+          45.458,
+          1384,
+          84848
+        ],
+        [
+          45.97,
+          1416,
+          84899
+        ],
+        [
+          46.482,
+          1448,
+          84950
+        ],
+        [
+          46.994,
+          1480,
+          85001
+        ],
+        [
+          47.506,
+          1512,
+          85052
+        ],
+        [
+          48.018,
+          1544,
+          85104
+        ],
+        [
+          48.531,
+          1576,
+          85155
+        ],
+        [
+          49.043,
+          1608,
+          85206
+        ],
+        [
+          49.555,
+          1640,
+          85257
+        ],
+        [
+          50.066,
+          1672,
+          85308
+        ],
+        [
+          50.579,
+          1704,
+          85360
+        ],
+        [
+          51.09,
+          1733,
+          85411
+        ],
+        [
+          51.602,
+          1765,
+          85462
+        ],
+        [
+          52.115,
+          1797,
+          85513
+        ],
+        [
+          52.626,
+          1829,
+          85565
+        ],
+        [
+          53.138,
+          1861,
+          85616
+        ],
+        [
+          53.65,
+          1893,
+          85667
+        ],
+        [
+          54.162,
+          1925,
+          85718
+        ],
+        [
+          54.675,
+          1957,
+          85769
+        ],
+        [
+          55.186,
+          1989,
+          85820
+        ]
+      ]
+    },
+    {
+      "requestId": "6424.127",
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-a16447c92954a32ce9e7094b52318c09-shell-5",
+      "path": "/ws/terminal/shell/ocdeck-a16447c92954a32ce9e7094b52318c09-shell-5",
+      "createdAt": 23.275,
+      "closedAt": null,
+      "connId": "ee06ac84-8421-46df-83b7-7d1948762cbf",
+      "authOkAt": 23.303,
+      "textIn": 1,
+      "binIn": 2004,
+      "bytesIn": 834516,
+      "seqHits": 3264,
+      "seqMax": 85842,
+      "sent": {
+        "text:auth": 1,
+        "text:resize": 1,
+        "binary": 5
+      },
+      "samples": [
+        [
+          23.326,
+          1,
+          82633
+        ],
+        [
+          23.831,
+          33,
+          82684
+        ],
+        [
+          24.343,
+          65,
+          82735
+        ],
+        [
+          24.855,
+          97,
+          82786
+        ],
+        [
+          25.367,
+          129,
+          82837
+        ],
+        [
+          26.006,
+          161,
+          82889
+        ],
+        [
+          26.507,
+          200,
+          82951
+        ],
+        [
+          27.015,
+          232,
+          83002
+        ],
+        [
+          27.527,
+          264,
+          83053
+        ],
+        [
+          28.039,
+          296,
+          83105
+        ],
+        [
+          28.551,
+          327,
+          83156
+        ],
+        [
+          29.063,
+          359,
+          83207
+        ],
+        [
+          29.575,
+          391,
+          83258
+        ],
+        [
+          30.087,
+          423,
+          83309
+        ],
+        [
+          30.599,
+          455,
+          83361
+        ],
+        [
+          31.111,
+          487,
+          83412
+        ],
+        [
+          31.623,
+          519,
+          83463
+        ],
+        [
+          32.135,
+          551,
+          83514
+        ],
+        [
+          32.647,
+          583,
+          83565
+        ],
+        [
+          33.159,
+          615,
+          83617
+        ],
+        [
+          33.671,
+          647,
+          83668
+        ],
+        [
+          34.184,
+          679,
+          83719
+        ],
+        [
+          34.695,
+          711,
+          83770
+        ],
+        [
+          35.207,
+          743,
+          83821
+        ],
+        [
+          35.719,
+          775,
+          83873
+        ],
+        [
+          36.231,
+          807,
+          83924
+        ],
+        [
+          36.743,
+          839,
+          83975
+        ],
+        [
+          37.255,
+          871,
+          84026
+        ],
+        [
+          37.768,
+          903,
+          84077
+        ],
+        [
+          38.279,
+          935,
+          84129
+        ],
+        [
+          38.791,
+          967,
+          84180
+        ],
+        [
+          39.303,
+          999,
+          84231
+        ],
+        [
+          39.815,
+          1031,
+          84282
+        ],
+        [
+          40.327,
+          1063,
+          84333
+        ],
+        [
+          40.839,
+          1095,
+          84385
+        ],
+        [
+          41.351,
+          1127,
+          84436
+        ],
+        [
+          41.863,
+          1159,
+          84487
+        ],
+        [
+          42.375,
+          1191,
+          84538
+        ],
+        [
+          42.887,
+          1223,
+          84589
+        ],
+        [
+          43.399,
+          1255,
+          84641
+        ],
+        [
+          43.911,
+          1287,
+          84692
+        ],
+        [
+          44.423,
+          1319,
+          84743
+        ],
+        [
+          44.935,
+          1351,
+          84794
+        ],
+        [
+          45.447,
+          1383,
+          84845
+        ],
+        [
+          45.959,
+          1415,
+          84897
+        ],
+        [
+          46.471,
+          1447,
+          84948
+        ],
+        [
+          46.983,
+          1479,
+          84999
+        ],
+        [
+          47.495,
+          1511,
+          85050
+        ],
+        [
+          48.007,
+          1543,
+          85101
+        ],
+        [
+          48.519,
+          1575,
+          85153
+        ],
+        [
+          49.031,
+          1607,
+          85204
+        ],
+        [
+          49.543,
+          1639,
+          85255
+        ],
+        [
+          50.055,
+          1671,
+          85306
+        ],
+        [
+          50.567,
+          1703,
+          85357
+        ],
+        [
+          51.079,
+          1733,
+          85409
+        ],
+        [
+          51.591,
+          1765,
+          85460
+        ],
+        [
+          52.103,
+          1797,
+          85511
+        ],
+        [
+          52.615,
+          1829,
+          85562
+        ],
+        [
+          53.127,
+          1861,
+          85613
+        ],
+        [
+          53.639,
+          1893,
+          85665
+        ],
+        [
+          54.151,
+          1925,
+          85716
+        ],
+        [
+          54.663,
+          1957,
+          85767
+        ],
+        [
+          55.175,
+          1989,
+          85818
+        ]
+      ]
+    },
+    {
+      "requestId": "6424.131",
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-840f17dbeb98c4ef9402007c3c409d4f-shell-5",
+      "path": "/ws/terminal/shell/ocdeck-840f17dbeb98c4ef9402007c3c409d4f-shell-5",
+      "createdAt": 52.306,
+      "closedAt": null,
+      "connId": "dffafa5b-f605-41d9-a505-2dcf23998e94",
+      "authOkAt": 52.4,
+      "textIn": 1,
+      "binIn": 188,
+      "bytesIn": 89758,
+      "seqHits": 353,
+      "seqMax": 85842,
+      "sent": {
+        "text:auth": 1,
+        "text:resize": 1,
+        "binary": 5
+      },
+      "samples": [
+        [
+          52.414,
+          1,
+          85543
+        ],
+        [
+          52.925,
+          33,
+          85594
+        ],
+        [
+          53.437,
+          65,
+          85645
+        ],
+        [
+          53.949,
+          97,
+          85696
+        ],
+        [
+          54.461,
+          129,
+          85747
+        ],
+        [
+          54.973,
+          161,
+          85799
+        ]
+      ]
+    }
+  ],
+  "result": "pass",
+  "statusLoad": {
+    "requests": 100,
+    "concurrency": 2,
+    "perRequestTimeoutMs": 5000,
+    "statusCounts": {
+      "200": 100
+    },
+    "timeouts": 0,
+    "p95Ms": 4,
+    "maxMs": 5.5,
+    "wallMs": 94,
+    "latenciesMs": [
+      1.7,
+      1.8,
+      1.7,
+      1.6,
+      1.5,
+      1.4,
+      4.4,
+      4,
+      4,
+      3.6,
+      1.4,
+      1.3,
+      2.3,
+      2.1,
+      0.9,
+      0.9,
+      1.5,
+      1.6,
+      2.7,
+      2.6,
+      2.5,
+      2.6,
+      2.3,
+      2.1,
+      1.5,
+      1.8,
+      1.5,
+      1.5,
+      1.4,
+      1.2,
+      1.3,
+      1.5,
+      2,
+      1.8,
+      2,
+      2,
+      3.6,
+      3.7,
+      2.5,
+      2.4,
+      1.3,
+      1.4,
+      1.2,
+      1.1,
+      1.2,
+      1.4,
+      1.3,
+      1.3,
+      1.2,
+      1.2,
+      1.5,
+      1.5,
+      1.3,
+      1.1,
+      1.1,
+      1.2,
+      1.2,
+      1.2,
+      1.4,
+      1.5,
+      4.6,
+      4.4,
+      2.2,
+      2.3,
+      1.3,
+      1.2,
+      1.1,
+      1.2,
+      1.1,
+      1.1,
+      1.3,
+      1.3,
+      1.1,
+      1.9,
+      2.1,
+      1.2,
+      1.8,
+      1.9,
+      1.9,
+      1.8,
+      1.5,
+      1.6,
+      2.5,
+      2.2,
+      1.7,
+      1.7,
+      1.7,
+      2,
+      1.9,
+      1.6,
+      1.5,
+      2.3,
+      5.5,
+      4.8,
+      1.8,
+      1.7,
+      1.4,
+      1.5,
+      1.2,
+      1.2
+    ],
+    "perRequest": [
+      {
+        "i": 0,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.7
+      },
+      {
+        "i": 1,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.8
+      },
+      {
+        "i": 2,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.7
+      },
+      {
+        "i": 3,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.6
+      },
+      {
+        "i": 4,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.5
+      },
+      {
+        "i": 5,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.4
+      },
+      {
+        "i": 6,
+        "status": 200,
+        "kind": "ok",
+        "ms": 4.4
+      },
+      {
+        "i": 7,
+        "status": 200,
+        "kind": "ok",
+        "ms": 4
+      },
+      {
+        "i": 8,
+        "status": 200,
+        "kind": "ok",
+        "ms": 4
+      },
+      {
+        "i": 9,
+        "status": 200,
+        "kind": "ok",
+        "ms": 3.6
+      },
+      {
+        "i": 10,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.4
+      },
+      {
+        "i": 11,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.3
+      },
+      {
+        "i": 12,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.3
+      },
+      {
+        "i": 13,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.1
+      },
+      {
+        "i": 14,
+        "status": 200,
+        "kind": "ok",
+        "ms": 0.9
+      },
+      {
+        "i": 15,
+        "status": 200,
+        "kind": "ok",
+        "ms": 0.9
+      },
+      {
+        "i": 16,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.5
+      },
+      {
+        "i": 17,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.6
+      },
+      {
+        "i": 18,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.7
+      },
+      {
+        "i": 19,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.6
+      },
+      {
+        "i": 20,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.5
+      },
+      {
+        "i": 21,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.6
+      },
+      {
+        "i": 22,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.3
+      },
+      {
+        "i": 23,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.1
+      },
+      {
+        "i": 24,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.5
+      },
+      {
+        "i": 25,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.8
+      },
+      {
+        "i": 26,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.5
+      },
+      {
+        "i": 27,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.5
+      },
+      {
+        "i": 28,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.4
+      },
+      {
+        "i": 29,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.2
+      },
+      {
+        "i": 30,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.3
+      },
+      {
+        "i": 31,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.5
+      },
+      {
+        "i": 32,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2
+      },
+      {
+        "i": 33,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.8
+      },
+      {
+        "i": 34,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2
+      },
+      {
+        "i": 35,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2
+      },
+      {
+        "i": 36,
+        "status": 200,
+        "kind": "ok",
+        "ms": 3.6
+      },
+      {
+        "i": 37,
+        "status": 200,
+        "kind": "ok",
+        "ms": 3.7
+      },
+      {
+        "i": 38,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.5
+      },
+      {
+        "i": 39,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.4
+      },
+      {
+        "i": 40,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.3
+      },
+      {
+        "i": 41,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.4
+      },
+      {
+        "i": 42,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.2
+      },
+      {
+        "i": 43,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.1
+      },
+      {
+        "i": 44,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.2
+      },
+      {
+        "i": 45,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.4
+      },
+      {
+        "i": 46,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.3
+      },
+      {
+        "i": 47,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.3
+      },
+      {
+        "i": 48,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.2
+      },
+      {
+        "i": 49,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.2
+      },
+      {
+        "i": 50,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.5
+      },
+      {
+        "i": 51,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.5
+      },
+      {
+        "i": 52,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.3
+      },
+      {
+        "i": 53,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.1
+      },
+      {
+        "i": 54,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.1
+      },
+      {
+        "i": 55,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.2
+      },
+      {
+        "i": 56,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.2
+      },
+      {
+        "i": 57,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.2
+      },
+      {
+        "i": 58,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.4
+      },
+      {
+        "i": 59,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.5
+      },
+      {
+        "i": 60,
+        "status": 200,
+        "kind": "ok",
+        "ms": 4.6
+      },
+      {
+        "i": 61,
+        "status": 200,
+        "kind": "ok",
+        "ms": 4.4
+      },
+      {
+        "i": 62,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.2
+      },
+      {
+        "i": 63,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.3
+      },
+      {
+        "i": 64,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.3
+      },
+      {
+        "i": 65,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.2
+      },
+      {
+        "i": 66,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.1
+      },
+      {
+        "i": 67,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.2
+      },
+      {
+        "i": 68,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.1
+      },
+      {
+        "i": 69,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.1
+      },
+      {
+        "i": 70,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.3
+      },
+      {
+        "i": 71,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.3
+      },
+      {
+        "i": 72,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.1
+      },
+      {
+        "i": 73,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.9
+      },
+      {
+        "i": 74,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.1
+      },
+      {
+        "i": 75,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.2
+      },
+      {
+        "i": 76,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.8
+      },
+      {
+        "i": 77,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.9
+      },
+      {
+        "i": 78,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.9
+      },
+      {
+        "i": 79,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.8
+      },
+      {
+        "i": 80,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.5
+      },
+      {
+        "i": 81,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.6
+      },
+      {
+        "i": 82,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.5
+      },
+      {
+        "i": 83,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.2
+      },
+      {
+        "i": 84,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.7
+      },
+      {
+        "i": 85,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.7
+      },
+      {
+        "i": 86,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.7
+      },
+      {
+        "i": 87,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2
+      },
+      {
+        "i": 88,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.9
+      },
+      {
+        "i": 89,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.6
+      },
+      {
+        "i": 90,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.5
+      },
+      {
+        "i": 91,
+        "status": 200,
+        "kind": "ok",
+        "ms": 2.3
+      },
+      {
+        "i": 92,
+        "status": 200,
+        "kind": "ok",
+        "ms": 5.5
+      },
+      {
+        "i": 93,
+        "status": 200,
+        "kind": "ok",
+        "ms": 4.8
+      },
+      {
+        "i": 94,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.8
+      },
+      {
+        "i": 95,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.7
+      },
+      {
+        "i": 96,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.4
+      },
+      {
+        "i": 97,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.5
+      },
+      {
+        "i": 98,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.2
+      },
+      {
+        "i": 99,
+        "status": 200,
+        "kind": "ok",
+        "ms": 1.2
+      }
+    ]
+  },
+  "pageCloseEvents": [
+    {
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5",
+      "code": 1005,
+      "reason": "",
+      "at": 14282
+    },
+    {
+      "url": "ws://127.0.0.1:8799/ws/terminal/3e569b7bc5eb548e3ef508391210dd35",
+      "code": 1005,
+      "reason": "",
+      "at": 17791
+    },
+    {
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-a16447c92954a32ce9e7094b52318c09-shell-5",
+      "code": 1005,
+      "reason": "",
+      "at": 20879
+    },
+    {
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-840f17dbeb98c4ef9402007c3c409d4f-shell-5",
+      "code": 1005,
+      "reason": "",
+      "at": 20879
+    },
+    {
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-36a74a26a68db9abcf6d2b8b00cfc6e5-shell-9",
+      "code": 1005,
+      "reason": "",
+      "at": 20879
+    },
+    {
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5",
+      "code": 1005,
+      "reason": "",
+      "at": 20880
+    },
+    {
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5",
+      "code": 1005,
+      "reason": "",
+      "at": 21176
+    },
+    {
+      "url": "ws://127.0.0.1:8799/ws/terminal/shell/ocdeck-840f17dbeb98c4ef9402007c3c409d4f-shell-5",
+      "code": 4009,
+      "reason": "replaced by new connection",
+      "at": 27124
+    }
+  ],
+  "finishedAt": "2026-11-18T21:28:53+0900"
+}

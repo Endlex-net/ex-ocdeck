@@ -1,0 +1,62 @@
+{
+  "task": "task4.3 chrome_functional re-run against D11 final production build (repaired harness)",
+  "generatedAt": "2026-11-18T21:29:03+09:00",
+  "evidence": "chrome-functional-d11.json",
+  "result": "pass",
+  "checksTotal": 75,
+  "checksFailed": 0,
+  "chrome": {
+    "binary": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "browser": "Chrome/157.0.8103.79",
+    "protocolVersion": "1.3",
+    "port": 9223,
+    "profileDir": "/var/folders/yk/5bvypw1121s2h7mf08c1x0pr0000gn/T/ocd-par2/chrome-functional-profile",
+    "headless": true
+  },
+  "serverPid": 2575,
+  "baseUrl": "http://127.0.0.1:8799",
+  "indexHtmlSha256": "9a01a55db332bc5fb87871240d12bb5303178efe62feab07cf9339e270e41c20",
+  "assets": {
+    "index-CGpeXyJW.js": {
+      "path": "/assets/index-CGpeXyJW.js",
+      "bytes": 905850,
+      "sha256": "cc5dd6b957278c2913852119fcc2ad7b3e50d311d53f39e97f21cffb25984c02"
+    },
+    "index-CS-TENRP.css": {
+      "path": "/assets/index-CS-TENRP.css",
+      "bytes": 109903,
+      "sha256": "f8b35df59fbe6965b525fa6be396296681267248c11eedeb1d4b608e94070358"
+    }
+  },
+  "shells": {
+    "p2-alpha": {
+      "taskId": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+      "terminalId": "ocdeck-36a74a26a68db9abcf6d2b8b00cfc6e5-shell-9"
+    },
+    "p2-beta": {
+      "taskId": "3e569b7bc5eb548e3ef508391210dd35",
+      "terminalId": "ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-5"
+    },
+    "p2-gamma": {
+      "taskId": "840f17dbeb98c4ef9402007c3c409d4f",
+      "terminalId": "ocdeck-840f17dbeb98c4ef9402007c3c409d4f-shell-5"
+    },
+    "p2-delta": {
+      "taskId": "a16447c92954a32ce9e7094b52318c09",
+      "terminalId": "ocdeck-a16447c92954a32ce9e7094b52318c09-shell-5"
+    }
+  },
+  "statusLoad": {
+    "requests": 100,
+    "concurrency": 2,
+    "perRequestTimeoutMs": 5000,
+    "statusCounts": {
+      "200": 100
+    },
+    "timeouts": 0,
+    "p95Ms": 4,
+    "maxMs": 5.5,
+    "wallMs": 94,
+    "latencyCount": 100
+  }
+}

@@ -20,6 +20,10 @@ import { PaletteConfigPanel, type PaletteConfigLoadState } from '../components/P
 import { TermAppearanceEditor } from '../components/TermAppearanceEditor';
 import type { PaletteConfig } from '../palette-focus';
 import { navigate, type ConfigsTab } from '../router';
+import {
+  saveNavigationParallelVisible,
+  useNavigationParallelVisible,
+} from '../navigation-preferences';
 import type { MobileCaps, MobileMode } from '../terminal/mobile-mode';
 import {
   loadClipboardPolicy,
@@ -52,6 +56,7 @@ import './settings.css';
 
 const TABS: { key: ConfigsTab; label: string; id: string; panel: string }[] = [
   { key: 'appearance', label: '终端外观', id: 'tab-appearance', panel: 'panel-appearance' },
+  { key: 'menu', label: '菜单管理', id: 'tab-menu', panel: 'panel-menu' },
   { key: 'env', label: '环境变量', id: 'tab-env', panel: 'panel-env' },
   { key: 'opencode', label: 'Agent 配置', id: 'tab-opencode', panel: 'panel-opencode' },
   { key: 'ai', label: 'AI 配置', id: 'tab-ai', panel: 'panel-ai' },
@@ -138,6 +143,11 @@ export function SettingsPage({
           <AppearancePanel />
         </div>
       )}
+      {tab === 'menu' && (
+        <div role="tabpanel" id="panel-menu" aria-labelledby="tab-menu">
+          <NavMenuPanel />
+        </div>
+      )}
       {tab === 'env' && (
         <div role="tabpanel" id="panel-env" aria-labelledby="tab-env">
           <section className="od-card">
@@ -199,6 +209,47 @@ export function SettingsPage({
         </div>
       )}
     </>
+  );
+}
+
+/* ============================ 菜单管理子标签 ============================ */
+/** 导航菜单开关：写失败不翻转（不派发事件，复选框保持原状），在面板内以 role=alert 提示。 */
+function NavMenuPanel() {
+  const parallelVisible = useNavigationParallelVisible();
+  const [saveError, setSaveError] = useState('');
+
+  const setParallelVisible = (visible: boolean) => {
+    try {
+      saveNavigationParallelVisible(visible);
+    } catch {
+      setSaveError('保存失败：无法写入本地存储，设置未生效。');
+      return;
+    }
+    setSaveError('');
+  };
+
+  return (
+    <section className="od-card">
+      <div className="od-card-head">
+        <h2>导航菜单</h2>
+      </div>
+      <div className="od-field">
+        <label htmlFor="nav-parallel-visible" style={{ display: 'block', margin: '4px 0' }}>
+          <input
+            type="checkbox"
+            id="nav-parallel-visible"
+            aria-describedby="nav-parallel-visible-hint"
+            checked={parallelVisible}
+            onChange={(e) => setParallelVisible(e.target.checked)}
+          />{' '}
+          显示『并行工作区』
+        </label>
+        <div className="od-hint" id="nav-parallel-visible-hint">
+          仅隐藏侧边栏和窄屏顶栏中的入口；不会清除工作区布局或停止任务，仍可通过链接访问。
+        </div>
+      </div>
+      {saveError && <div className="od-hint" role="alert">{saveError}</div>}
+    </section>
   );
 }
 

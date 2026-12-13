@@ -99,6 +99,16 @@ describe('路由解析与重定向', () => {
     });
   });
 
+  it('#/task/:id?from=parallel → from=parallel', () => {
+    expect(resolveRoute('/task/abc?from=parallel')).toEqual({
+      kind: 'page',
+      page: 'task',
+      taskID: 'abc',
+      from: 'parallel',
+      fragment: undefined,
+    });
+  });
+
   it('#/task/:id?from=active → from=home（legacy 别名映射）', () => {
     expect(resolveRoute('/task/abc?from=active')).toEqual({
       kind: 'page',
@@ -151,6 +161,10 @@ describe('?from 归一映射', () => {
     expect(normalizeFrom('projects')).toBe('projects');
   });
 
+  it('parallel 原样保留', () => {
+    expect(normalizeFrom('parallel')).toBe('parallel');
+  });
+
   it('active 映射到 home（legacy 别名）', () => {
     expect(normalizeFrom('active')).toBe('home');
   });
@@ -185,6 +199,11 @@ describe('?from 归一映射', () => {
 
   it('resolveBackHref projects 无 projectID → #/', () => {
     expect(resolveBackHref('projects')).toBe('/');
+  });
+
+  it('resolveBackHref parallel → #/parallel（忽略 projectID）', () => {
+    expect(resolveBackHref('parallel')).toBe('/parallel');
+    expect(resolveBackHref('parallel', 'abc')).toBe('/parallel');
   });
 });
 

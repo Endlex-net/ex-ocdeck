@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -26,6 +27,7 @@ import {
 } from '../parallel-workspace/model';
 import { createShellController } from '../parallel-workspace/shell-controller';
 import { AgentStatusBadge } from './AgentStatusBadge';
+import { useParallelPopover } from './parallel-popover';
 
 const AI_SELECTION: TerminalSelection = { kind: 'ai' };
 
@@ -44,6 +46,14 @@ export interface ParallelColumnProps {
   terminal: TerminalSelection;
   onTerminalChange: (selection: TerminalSelection) => void;
   onRemove: (taskID: string) => void;
+  /** 更多菜单前移/后移：父层按本栏 taskID 执行，不依赖导航位置或活动栏。 */
+  onMove: (taskID: string, delta: 1 | -1) => void;
+  canMoveEarlier: boolean;
+  canMoveLater: boolean;
+  /** 打开更多菜单时通知父层取消待消费的工作区焦点 intent。 */
+  onPopoverOpen?: () => void;
+  /** 更多触发器不可用时的工作区兜底焦点（导航位置控件或工具条）。 */
+  popoverFocusFallback?: () => HTMLElement | undefined;
   /** 窄屏形态；窄屏仅 currentTaskID 命中的栏具备连接资格与布局尺寸。 */
   narrow: boolean;
   currentTaskID?: string;
@@ -58,6 +68,8 @@ export interface ParallelColumnProps {
   fallbackIdentity?: ParallelColumnIdentity;
   /** 桌面宽度（px），写入 --parallel-column-width；窄屏由 CSS 接管。 */
   columnWidth?: number;
+  /** 打开任务工作台；任何解析/状态的栏位均可调用，父层只负责路由。 */
+  onOpenWorkbench?: (taskID: string) => void;
 }
 
 /** 终端 WS 路径（与单任务工作台同构）。 */
@@ -112,32 +124,17 @@ function placeholderKindOf(resolution: TaskResolution): 'loading' | 'missing' | 
   }
 }
 
-/** 中间省略：外层承载完整 title/aria-label，两段内层 aria-hidden；尾段最多 8 个字符始终保留。 */
-function MiddleEllipsis({ text, className }: { text: string; className: string }) {
-  const chars = Array.from(text);
-  const tailLength = Math.min(8, Math.floor(chars.length / 2));
-  const head = chars.slice(0, chars.length - tailLength).join('');
-  const tail = chars.slice(chars.length - tailLength).join('');
-  return (
-    <span className={className}>
-      <span className="parallel-column-middle-ellipsis" title={text} aria-label={text}>
-        <span className="parallel-column-middle-ellipsis-head" aria-hidden>
-          {head}
-        </span>
-        <span className="parallel-column-middle-ellipsis-tail" aria-hidden>
-          {tail}
-        </span>
-      </span>
-    </span>
-  );
-}
-
 export function ParallelColumn({
   taskID,
   snapshot,
   terminal,
   onTerminalChange,
   onRemove,
+  onMove,
+  canMoveEarlier,
+  canMoveLater,
+  onPopoverOpen,
+  popoverFocusFallback,
   narrow,
   currentTaskID,
   isActive = false,
@@ -146,6 +143,7 @@ export function ParallelColumn({
   onTabFocusIntent,
   fallbackIdentity,
   columnWidth,
+  onOpenWorkbench,
 }: ParallelColumnProps) {
   // 最新 props 通过 ref 交给控制器（控制器在挂载时只创建一次）。
   const terminalRef = useRef(terminal);
@@ -245,9 +243,21 @@ export function ParallelColumn({
   const taskName = identity?.taskName ?? taskID;
   const attention = found?.task.attention_count ?? 0;
   const canCreate = runtimeReady && shell.busy === null;
+  const newShellName = shell.busy === 'create' ? '新建 Shell，处理中' : '新建 Shell';
+  const workbenchName = identity
+    ? `打开任务工作台：${identity.projectName} / ${identity.taskName}`
+    : `打开任务工作台：${taskID}`;
   const shellList = shell.shells ?? [];
 
+  const more = useParallelPopover('button:not(:disabled)', onPopoverOpen, popoverFocusFallback);
+  const menuID = useId();
+
   const activate = () => onActivate?.(taskID);
+
+  const moveFromMenu = (delta: 1 | -1) => {
+    onMove(taskID, delta);
+    more.dismiss(true);
+  };
 
   const onViewState = (key: string, s: TermConnState) => {
     if (s !== 'replaced') return;
@@ -294,56 +304,111 @@ export function ParallelColumn({
           </div>
           {identity && (
             <div className="parallel-column-context">
-              <MiddleEllipsis className="parallel-column-project" text={identity.projectName} />
-              {identity.branch && <MiddleEllipsis className="parallel-column-branch" text={identity.branch} />}
+              <span className="parallel-column-project">{identity.projectName}</span>
             </div>
           )}
         </div>
-        <div className="parallel-column-header-actions">
-          <button type="button" className="parallel-column-remove" onClick={() => onRemove(taskID)}>
-            移除
-          </button>
-        </div>
-      </header>
 
-      <div className="tabstrip parallel-column-tabs">
-        <div className="tabstrip-scroll">
+        <div className="tabstrip parallel-column-tabs parallel-column-terminal-tabs">
+          <div className="tabstrip-scroll">
+            <button
+              type="button"
+              className={`tab ${terminal.kind === 'ai' ? 'tab-active' : ''}`}
+              aria-label="AI 终端"
+              title="AI 终端"
+              onClick={(e) => pickTab(e, AI_SELECTION)}
+            >
+              AI
+            </button>
+            {shellList.map((shellID, index) => {
+              const isCurrent = terminal.kind === 'shell' && terminal.shellID === shellID;
+              return (
+                <span key={shellID} className={`tab ${isCurrent ? 'tab-active' : ''}`}>
+                  <button
+                    type="button"
+                    className="tab-label"
+                    title={shellID}
+                    onClick={(e) => pickTab(e, { kind: 'shell', shellID })}
+                  >
+                    shell {index + 1}
+                  </button>
+                  <button
+                    type="button"
+                    className="tab-close"
+                    aria-label={`关闭 shell ${index + 1}`}
+                    disabled={shell.busy !== null || !runtimeReady}
+                    onClick={() => ctl.closeShell(shellID)}
+                  >
+                    ×
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="parallel-column-header-actions">
           <button
             type="button"
-            className={`tab ${terminal.kind === 'ai' ? 'tab-active' : ''}`}
-            onClick={(e) => pickTab(e, AI_SELECTION)}
+            className="parallel-column-new-shell btn btn-small"
+            aria-label={newShellName}
+            title={newShellName}
+            disabled={!canCreate}
+            onClick={() => ctl.createShell()}
           >
-            AI 终端
+            {shell.busy === 'create' ? <span className="parallel-column-spinner" aria-hidden /> : '+'}
           </button>
-          {shellList.map((shellID, index) => {
-            const isCurrent = terminal.kind === 'shell' && terminal.shellID === shellID;
-            return (
-              <span key={shellID} className={`tab ${isCurrent ? 'tab-active' : ''}`}>
+          <button
+            type="button"
+            className="parallel-column-workbench btn btn-small"
+            aria-label={workbenchName}
+            title={workbenchName}
+            onClick={() => onOpenWorkbench?.(taskID)}
+          >
+            <span aria-hidden>→</span>
+          </button>
+          <div className="parallel-popover-anchor" ref={more.wrapRef}>
+            <button
+              ref={more.triggerRef}
+              type="button"
+              className="parallel-column-more btn btn-small"
+              aria-label={`${taskName} 更多操作`}
+              aria-expanded={more.open}
+              aria-controls={more.open ? menuID : undefined}
+              onClick={more.toggle}
+            >
+              ⋯
+            </button>
+            {more.open && (
+              <div ref={more.popoverRef} id={menuID} className="parallel-popover parallel-column-more-menu">
                 <button
                   type="button"
-                  className="tab-label"
-                  title={shellID}
-                  onClick={(e) => pickTab(e, { kind: 'shell', shellID })}
+                  className="parallel-column-menu-item"
+                  disabled={!canMoveEarlier}
+                  onClick={() => moveFromMenu(-1)}
                 >
-                  shell {index + 1}
+                  前移一栏
                 </button>
                 <button
                   type="button"
-                  className="tab-close"
-                  aria-label={`关闭 shell ${index + 1}`}
-                  disabled={shell.busy !== null || !runtimeReady}
-                  onClick={() => ctl.closeShell(shellID)}
+                  className="parallel-column-menu-item"
+                  disabled={!canMoveLater}
+                  onClick={() => moveFromMenu(1)}
                 >
-                  ×
+                  后移一栏
                 </button>
-              </span>
-            );
-          })}
-          <button type="button" className="tab tab-add" disabled={!canCreate} onClick={() => ctl.createShell()}>
-            {shell.busy === 'create' ? '新建中…' : '+ 新建'}
-          </button>
+                <button
+                  type="button"
+                  className="parallel-column-menu-item parallel-column-menu-danger"
+                  onClick={() => onRemove(taskID)}
+                >
+                  移除工作栏
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      </header>
 
       {switchHint && (
         <div className="parallel-column-notice" role="note">

@@ -46,10 +46,20 @@ export function navigate(path: string, replace = false, env: NavigateEnv = defau
 }
 
 /** 设置页子标签。 */
-export type ConfigsTab = 'appearance' | 'env' | 'opencode' | 'ai' | 'notifications' | 'palette' | 'tools' | 'branch-prefix';
+export type ConfigsTab =
+  | 'appearance'
+  | 'menu'
+  | 'env'
+  | 'opencode'
+  | 'ai'
+  | 'notifications'
+  | 'palette'
+  | 'tools'
+  | 'branch-prefix';
 
 const CONFIGS_TABS: ReadonlySet<string> = new Set([
   'appearance',
+  'menu',
   'env',
   'opencode',
   'ai',
@@ -64,19 +74,21 @@ export function isConfigsTab(v: unknown): v is ConfigsTab {
 }
 
 /** 工作台 ?from 来源感知（design.md D3 归一映射）。 */
-export type FromSource = 'home' | 'projects';
+export type FromSource = 'home' | 'projects' | 'parallel';
 
 /** 将原始 ?from 值归一为 FromSource：active → home（legacy 别名），未知/缺省 → home。
  *  纯函数，无副作用，可独立测试。 */
 export function normalizeFrom(raw: string | null | undefined): FromSource {
   if (raw === 'projects') return 'projects';
+  if (raw === 'parallel') return 'parallel';
   // active 是 legacy 别名映射到 home（旧 #/task/:id?from=active 链接不断，design.md D3）
   return 'home';
 }
 
 /** 根据归一后的 from 与 projectID 解析返回链接（design.md D3 统一函数）。
- *  home → #/，projects → #/projects#<projectID>。 */
+ *  home → #/，projects → #/projects#<projectID>，parallel → #/parallel。 */
 export function resolveBackHref(from: FromSource, projectID?: string): string {
+  if (from === 'parallel') return '/parallel';
   if (from === 'projects' && projectID) return `/projects#${projectID}`;
   return '/';
 }

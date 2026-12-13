@@ -554,7 +554,7 @@ export function TaskWorkbenchPage({
             className="btn btn-small btn-ghost"
             onClick={() => navigate(resolveBackHref(from, task?.project_id))}
           >
-            ← {from === 'projects' ? '任务列表' : '指挥中心'}
+            ← {from === 'parallel' ? '并行工作区' : from === 'projects' ? '任务列表' : '指挥中心'}
           </button>
           {/* 页头任务切换器：≤767px 侧栏任务组隐藏时的任务直达入口（design D12 裁决 3）。
               切换执行 navigate(#/task/:id) + key={taskID} 重挂载，数据来自共享 store。 */}

@@ -262,27 +262,100 @@ DELETE 可能在 KillSession 已发生后因 notice 写入失败返回错误（`
 - 新样式表承载布局，不复制 `.workbench` 的绝对定位多 pane 结构。桌面 `.parallel-columns` 为横向 flex + `overflow-x:auto`；栏为确定 flex-basis，终端内部滚动所有权不变。工作区设置 `overscroll-behavior-x: contain`，不得把普通垂直 wheel/touch 输入转换为工作区横向滚动；resize handle 沿用 pointer capture 和键盘操作，导航/拖拽前后均不得自动聚焦终端。
 - React 与 CSS 共用现有 `(max-width: 767px)` 窄屏断点。窄屏仅当前栏具有布局尺寸和连接资格，其他栏留挂载但断开；不渲染列宽把手。窄屏当前栏 MUST 使用工作区可用宽度并设置 `min-width:0`，暂时忽略但不覆盖其桌面保存 width；恢复桌面后继续采用原 width/defaultWidth。
 
-新增常驻 `ParallelColumnNavigator`，位于工作区栏容器之外并提供键盘可访问的逐栏按钮、前一项/后一项和「当前位置 / 总数」。每个条目展示任务身份及 attention/unavailable 状态，窄屏 MUST 列出全部配置栏（含 missing/non-active 占位）：
+`ParallelColumnNavigator` 位于工作区栏容器之外，以 D12 的常驻位置入口与全量弹层提供键盘可访问的导航。完整条目展示任务身份及 attention/unavailable 状态，弹层 MUST 列出全部配置栏（含 missing/non-active/unresolved 占位）；项目与分支完整身份经 accessible name/title 提供：
 
 - 桌面点击条目或前/后项仅对 `.parallel-columns` 执行目标栏的水平 `scrollTo`，不重排、不改 `currentTaskID`、不断连、不聚焦终端。
-- 窄屏点击条目通过 `setCurrentTask` 选择唯一可见栏；不得自动聚焦终端。前/后项按配置顺序循环或边界禁用，首版采用边界禁用，保证位置可预测。
+- 窄屏点击条目通过 `setCurrentTask` 选择唯一可见栏；不得自动聚焦终端。前/后项采用边界禁用，保证位置可预测。
 - 桌面进入窄屏时，当前栏按以下优先级唯一确定：实际键盘焦点所在栏 → 最近 `pointerdown/click/focusin` 活动栏 → 既有 `currentTaskID` → 首栏。该断点自动选择只更新内存，不写 localStorage。
 - 窄屏恢复桌面时保留原顺序与宽度，所有 active 栏按 D5 恢复连接，不自动聚焦任何栏。两种断点迁移均不更换组件父级或 task key。
 
-默认宽度由工作区可用内容宽度和栏数计算；`columnCount=0` 时不计算宽度、不渲染栏或 resize handle，仅显示空配置。对 1–4 栏：
+默认宽度由工作区可用内容宽度和栏数计算；`columnCount=0` 时不计算宽度、不渲染栏或 resize handle，仅显示空配置。对 1–4 栏，设 `H=6*(N-1)`、`CW=max(0,availableWidth-H)`：
 
 ```text
-defaultWidth = clamp(floor((availableWidth - 6 * (columnCount - 1)) / columnCount), 560, 1200)
-actualWidth  = column.width ?? defaultWidth
+default = clamp(floor(CW / N), 560, 1200)
+base[i] = dragWidth[i] ?? column[i].width ?? default
 ```
 
-每栏最小 560px、最大自定义宽度 1200px；空间不足由容器横向滚动。`availableWidth` 由页面容器的 ResizeObserver 获得；不改变既有终端内部 ResizeObserver fit 路径。两栏无自定义宽度时等宽填满或按最小宽度横滚。
+`base` 是用户保存或正在拖动的栏宽基准，不是最终展示宽度。桌面采用**末栏吸收剩余空间**：非末栏始终按 `base` 展示；末栏展示 `max(base[last], CW - sum(base[0..N-2]))`。因此 `sum(render) = max(sum(base), CW)`——基准不足时末栏吸收剩余并精确填满，基准超宽或低于最低宽度时全部按基准展示并横向滚动，经过填满/溢出边界时末栏宽度连续、无跳变。展示宽度允许超过 1200px；1200px 仅是手动拖拽提交上限。
 
-栏头与标签的呈现约束：优先保留任务名、agent/注意力状态和当前终端焦点；项目与分支先以中间省略压缩，完整文本经 tooltip/accessible name 可达，空间进一步不足时任务名才可尾部省略。AI/Shell 标签条使用独立的 `.tabstrip-scroll` 横向溢出，不挤压栏头或触发工作区横滚。标签切换的 reconnect 提示只出现在受影响栏，并以一次性帮助/tooltip 说明「切换终端会接回当前画面，任务进程继续运行」。
+展示补齐 MUST NOT 写回 localStorage，拖拽把手仍读取/提交 `base`。每个把手都位于非末栏之后，而非末栏 `render === base`，故把手与指针位移严格 1:1（此前按比例分配余量会导致把手随拖拽逐渐落后指针，已实测否决）；处于最小宽度时左拖保持不动，提交与取消均无视觉跳变。新增/移除栏、窗口尺寸变化和拖拽后均重新计算，不再留下可填充的右侧尾白；基准超宽时不自动压缩，屏外连接与导航行为不变。
+
+窄屏完全绕过桌面分配，继续以同一组件树只显示 current 栏并暂时忽略桌面保存宽度。
+
+栏头与标签采用 D12 的单行呈现：可见行只保留任务名、agent/注意力状态、AI/Shell 标签与操作；项目和分支不再占可见第二行，完整身份经任务名 tooltip、栏与导航项的 accessible name 提供。任务名最后才尾部省略，状态和操作优先保留。AI/Shell 标签条在单行栏头内使用独立的 `.tabstrip-scroll` 横向溢出，不挤压身份或触发工作区横滚。标签切换的 reconnect 提示只出现在受影响栏，并以一次性帮助/tooltip 说明「切换终端会接回当前画面，任务进程继续运行」。
 
 保存 Shell 确认缺失后的提示为栏内持久、可关闭的 inline notice，文案固定为「原 Shell 已不可用，已接回 AI 终端；未自动新建 Shell」，不得仅用会随 AI connected 消失的 toast。
 
-## Protocol / Persistence / Domain Changes
+### D11：双层紧凑工作台与克制的交互反馈
+
+**动机。** 用户实机反馈：「功能没有问题，界面不好看，交互很死板，上方栏目太多，很多空间浪费」。当前桌面依次占用页面标题/添加/排序、整行导航卡片、双行栏头和独立标签行，信息重复且推迟终端首屏。此次调整只改呈现与交互反馈，不改变任务、终端、持久化或导航副作用契约。
+
+**双层结构。** 正常工作区只保留两层自有 chrome，不再渲染独立导航卡片行或独立 AI/Shell 标签行：
+
+1. **工作区工具条**：桌面高 44px、窄屏高 48px，左右 padding 10px/8px。桌面依次放置 13px/600 的 h1「并行工作区」、分隔线、28px 上一栏/下一栏、至少 70px 的位置触发器（如 `1 / 4`）、固定预留的屏外数量触发器，以及右侧 30px「添加栏位」。标题不重复显示栏数；窄屏标题 visually hidden 但 h1 保留。四栏、无活动任务等禁用原因经 tooltip 可达。
+2. **融合栏头**：桌面高 52px、padding 8px 10px；身份区宽 `clamp(160px, 32%, 200px)`，第一行任务名与 agent/attention，第二行以 `项目 · 分支` 和现有 MiddleEllipsis 展示完整身份。剩余区域融合 AI/Shell `.tabstrip-scroll`、固定 28px 新建 Shell 按钮和 28px「更多」按钮。标签高 30px，AI 视觉文案可缩为「AI」但 accessible name 仍为「AI 终端」；Shell 关闭始终可见，新建 busy 在原位显示 spinner，不撑宽栏头。
+
+「更多」菜单固定提供「前移一栏」「后移一栏」及 danger「移除工作栏」，按首尾位置禁用排序项，失效占位同样可移除。排序/移除目标 MUST 为菜单所属栏的 taskID，而不是当前导航位置或活动栏；即使导航停在 A，操作 B 菜单也只能变更 B。它们调用原 reducer/页面动作，不新增行为，不自动聚焦或改变任务生命周期。原页面常驻的前移/后移按钮和栏头独立「移除」按钮移除。
+
+**导航弹层。** 位置与屏外数量触发器打开同一全量栏位弹层，桌面宽 340px、最大高 360px、行高 48px；窄屏宽 `calc(100vw - 16px)`、最大约 60dvh、主操作行高至少 44px。行包含栏号、任务/项目、agent 或 unavailable、attention、当前项 accent 与 `aria-current="location"`；屏外项可显示小型「屏外」文字。打开时仅将弹层列表当前项滚到可见，点击仍按 D10 的桌面/窄屏回调分流。Tab 可逐项访问；Escape 关闭并归还触发器焦点，点击外部关闭。弹层不得修改顺序、连接资格或终端焦点。
+
+**添加弹层。** 「添加栏位」在触发器下方打开右对齐 320px 弹层（窄屏可占可用宽度），内含标题、桌面 34px/窄屏至少 44px 的原生 select 和主按钮「加入工作区」，沿用 active-only/去重/上限过滤。导航与添加弹层互斥。空配置保留工具条和添加入口。
+
+**三个弹层的统一焦点契约。** 导航、添加和更多菜单的触发器均有可辨 accessible name、`aria-expanded`/`aria-controls`，Enter/Space 可打开；打开后分别聚焦当前导航项、首个可用添加控件、当前更多菜单首项。Escape 或完成操作后归还对应触发器；排序后仍聚焦同 taskID 的更多按钮，移除后聚焦继任栏更多按钮，无继任栏或原触发器已禁用/移除时回到工具条位置或添加这一稳定入口。外点关闭 MUST NOT 抢回用户明确点击的新焦点；弹层切换不得让旧弹层异步归还焦点。打开任一弹层即取消待消费工作区焦点 intent，非标签操作不生成 intent，也不程序性聚焦终端。融合栏头不得扩大既有 `.tabstrip` 焦点白名单。
+
+**窄屏。** 工具条只保留步进器、位置和「＋ 添加」；导航、添加、select/提交等主操作命中区 MUST 至少 44px。融合栏头保持 72px 两行：36px 身份/更多，36px AI/Shell/新建；其中标签及关闭/新建/更多等密集辅助控件命中区 MUST 至少 32px。状态与更多优先，其次任务名，项目/分支中间省略；其余 currentTaskID、保存宽度、断点迁移、占位和直接交互规则完全沿用 D10。
+
+**视觉与动效。** 不引入新色相：工具条/栏头使用 `var(--bg)`，底层 `var(--surface)`，终端 `var(--term-bg)`；普通边界 `var(--border)`，选中标签 `var(--accent-soft)` + 2px `var(--accent)` 下划线，弹层使用现有 pop shadow、10px 圆角。活动栏使用固定 inset accent 线，真实输入焦点仍只由 `data-terminal-input-focused` 触发，二者不得合并。
+
+Hover/pressed/focus-visible/disabled 均有一致反馈；hover 不独占暴露操作。按钮、标签、菜单背景/边框过渡 120ms ease-out，弹层 140ms opacity + 至多 4px 位移；`prefers-reduced-motion: reduce` 取消位移，并同时令 JS 工作区/弹层滚动使用即时 `behavior:'auto'`，不得只关 CSS 动画而保留 JS 平滑滚动。resize 不加 width transition，保留 6px pointer/keyboard 热区和 accent 中心线。不得给终端输出、xterm、占位或重连内容加动画，状态变化不得改变栏宽或造成布局跳动。
+
+**空间验收。** 1440×900、无异常 banner/临时 notice 时，终端顶部相对应用内容起点 MUST 不高于 150px，目标约 96px；375px 下工作区自有 chrome 为 48+72px。两栏约 598px 与四栏 560px 均不得出现身份、标签、状态或操作重叠。完整导航、添加、排序、Shell CRUD、notice、takeover、双焦点态和 reduced-motion 均须重跑组件及真实浏览器验收；最终功能、视觉和性能证据 MUST 绑定同一最终页面构建指纹。此前 75/75、截图、UX_PASS 与性能局部通过仅属 D11 改版前历史证据，不得替代改版后的复验；既有性能 BLOCKED 继续保持。
+
+### D12：零工具栏、单行栏头与固定工作区控制簇
+
+**动机与覆盖关系。** 用户进一步明确：「将红色的栏目压成一行，可以不展示项目的分支；删除绿色的栏目；参考终端标签的 + 扩展栏目。」D12 取代 D11 的可见工作区工具条、44/52px 与 48/72px 双层几何、常驻上一/下一栏和可见项目/分支行；D11 已实现的弹层互斥、任务归属、焦点可用性回退、屏外几何和 reduced-motion 契约继续有效，但稳定焦点兜底由工具条改为工作区根节点。
+
+**单行终端工作区。** 不再渲染任何工作区顶部工具条、独立导航行或项目/分支第二行。桌面每个栏头严格 40px、窄屏 48px，可见内容仅为任务名、agent/attention、AI/Shell 标签、新建 Shell、常驻 `→` 工作台按钮和 More。任务名 12.5px/20px、600，单行尾部省略；桌面身份区可 `clamp(120px,28%,180px)`，窄屏最小 64px，窄屏 agent 只留状态点与 attention。完整 `项目 / 任务 · 分支` 由任务名 title、栏 section 与导航项 accessible name 提供，添加 select 仍显示 `项目 / 任务` 消除同名歧义。
+
+桌面正常终端起点相对工作区内容 MUST 不超过 40px，窄屏不超过 48px；临时 notice/banner 不计入正常 chrome。标签继续由自身 `.tabstrip-scroll` 横滚，任务名、状态、Shell 与 More 不得被固定控件覆盖。
+
+**固定控制簇与视口级安全区。** 新增 `.parallel-columns-frame` 包裹 `.parallel-columns`，在工作区滚动视口右上角、栏头高度内放置绝对定位但不随栏位横滚的控制簇，仅含当前位置 `1 / 4` 和添加工作栏按钮。控制簇距右边缘 8px、间距 4px。frame  MUST 在栏头层建立**视口级安全区**，桌面宽 120px、窄屏 128px：安全区使用不透明栏头背景并位于滚动栏头之上，任意横滚/半栏位置下进入该矩形的栏位内容即被裁切或遮蔽，不得与位置/添加控件同时可见；不得依赖每栏右侧 padding 保护固定控件。终端区域仍使用完整视口宽度，不保留全高右侧空白。导航 `scrollTo`/scroll-padding MUST 将安全区计入目标对齐，使被选栏可完整操作。存储 notice 位于 frame 之前，不造成控制簇与栏头错位。
+
+- 当前位置按钮桌面约 68×30px、窄屏 64×44px，屏外数量仅作为按钮内小徽标，零时隐藏徽标但保留几何。
+- 添加工作栏使用「双栏轮廓 + 小加号」组合图标，accessible name/title 为「添加工作栏」；桌面 32×32px、窄屏 44×44px。它与栏内纯 `+`「新建 Shell」分属不同控制组，不得混淆。四栏或无活动任务时原位禁用并给出原因。
+- 空工作区不渲染空白栏头，显示简洁空态和中央「＋ 添加栏位」；无活动任务时禁用并保留项目页引导。
+
+**导航与添加弹层。** 常驻只保留位置按钮，上一栏/下一栏移入导航弹层顶部，与位置、屏外数量组成弹层控制行；其余桌面/窄屏导航回调和全量占位规则不变。弹层默认锚定位置按钮右对齐，但左右边缘 MUST 相对视口至少保留 8px；窄屏使用视口固定定位 `left:8px; right:8px; width:auto`，不得按位置按钮右缘计算后产生负 left。桌面导航弹层 340px/最大 360px/行 48px，窄屏最大 60dvh/主操作至少 44px；导航行改为单行栏号+任务名+状态，完整项目身份放 title/accessible name。添加弹层继续 320px、select/提交桌面 34px/窄屏 44px，空态中央添加同样按视口左右至少 8px 夹紧。
+
+**快速进入活动任务。** 每个已配置栏的栏头操作组 MUST 以「新建 Shell + → 工作台箭头 → More ⋯」顺序提供常驻、仅显示 `→` 的工作台按钮，通过 hover title 与 accessible name 表达「打开任务工作台：项目 / 任务」，不得显示额外文字。桌面按钮 28×28px，窄屏命中区 44×44px；任务名继续优先压缩，不增加新行。任意状态与解析状态（active、非 active、loading、missing、unresolved）均可点击，且只导航到 `#/task/{taskID}?from=parallel`；missing 等状态进入既有工作台恢复/notFound 页面，不得隐式激活任务。已配置工作栏的位置弹层行不再重复提供打开按钮，行主体只执行桌面滚动或窄屏选栏。
+
+位置弹层同时命名为「工作栏与活动任务」。未配置为栏位的 active 任务列在「其他活动任务」中，按 taskID 去重，展示项目/任务与 agent/attention，整行是明确的打开按钮；已配置任务不得重复出现。
+
+空工作区有 active 任务时，在中央添加入口下提供次级「打开活动任务」入口，复用同一弹层且只显示活动任务，不制造 `0 / 0` 位置控件；无活动任务则不显示。已有栏位但无活动任务时弹层显示弱化「暂无正在执行的任务」，全部活动任务均已配置时不显示其他任务区。
+
+打开操作不得增删或排序栏位、改变 currentTaskID、写布局存储、隐式激活任务或生成并行终端 focus intent。路由 `FromSource` 增加 `parallel`，任务工作台返回链接解析为 `/parallel`；浏览器前进/返回仍按本机持久化恢复布局。打开时关闭弹层且不向并行触发器异步归还焦点，也不额外调用全局终端 focus request，交由目标任务工作台管理进入后的焦点。
+
+**焦点与反馈。** 沿用 D11 的三个弹层互斥和可用焦点回退：打开取消旧 intent，Escape/完成操作回原触发器，外点不抢新焦点，排序回同 taskID More，移除回继任 More。无继任栏时依次尝试添加工作栏、当前位置、带 `tabIndex=-1` 的工作区根节点；第四栏提交使添加禁用时回当前位置，空态且无活动任务时回工作区根节点。不得再引用已删除的工具条节点。120/140ms 控件/弹层反馈、真实终端输入焦点、reduced-motion CSS+JS 和终端无内容动画保持 D11 契约。
+
+**迁移边界。** Page 删除可见 toolbar/h1 可见排版并增加 frame/固定控制簇与根焦点兜底；Navigator 合并常驻入口并把步进器移入弹层；Column 删除可见 MiddleEllipsis 行但保留完整身份；CSS 改为 40/48px 和视口级栏头安全区。reducer、持久化格式、任务解析、连接资格、Shell controller、TerminalView、focus intent 与 resize 模型不得改变。D11 的截图和 44/52、48/72 测量成为历史证据，D12 须以最终构建重新完成功能、视觉、焦点和性能验收。
+
+### D13：并行入口的菜单可见性管理
+
+设置页新增 `菜单管理` 子标签，深链 `#/configs#menu`，位于「终端外观」之后、「环境变量」之前。页面以现有 `od-card` 提供唯一原生 checkbox「显示『并行工作区』」，默认勾选；说明文案明确「仅隐藏侧边栏和窄屏顶栏中的入口；不会清除工作区布局或停止任务，仍可通过链接访问」。无需保存按钮或确认弹层。
+
+偏好保存于当前浏览器 `ocdeck:nav-parallel-visible`，`'1'` 为显示、`'0'` 为隐藏；缺省、非法值或读取异常均回退显示且不回写。写入成功后派发自定义变更事件，AppShell 与设置页通过共享外部 store 即时同步，并监听 `storage` 更新其他标签页。写入失败不得翻转受控状态或派发事件，设置项下以 `role=alert` 显示错误。
+
+隐藏仅条件移除 AppShell 中现有 `#/parallel` 导航链接及其键盘 Tab 顺序，恢复时仍位于「指挥中心」之后。不得修改 `/parallel` 路由、App 页面分发、fullbleed、当前页面、`ocdeck:parallel-workspace` 布局或任务/终端生命周期；直接链接和任务工作台「← 并行工作区」返回继续有效。跨标签隐藏导致持有焦点的导航链接被移除时，焦点回退到「指挥中心」；设置页自身操作保持 checkbox 焦点，不得抢占终端输入。
+
+### D14：当前双层栏头完整项目身份
+
+根据用户实机反馈，D11 当前双层栏头不再使用 `MiddleEllipsis`：第二行仅渲染完整 `projectName`，不得中间省略、尾部截断或仅保留尾段；worktree/分支名不渲染可见节点。完整项目名仍保留于栏位 accessible identity，分支可在 D12 未来的 tooltip/ARIA 中提供。项目名展示不得覆盖 AI/Shell 标签、工作台箭头或 More；D12 尚未实施的单行栏头仍作为独立后续呈现阶段，届时按用户确认的方案迁移。
+
+### D15：B 方案终端标签条（用户已采纳）
+
+用户先要求「B方案 我先看看」，预览后明确回复「ok」，现作为定稿。AI 与全部 Shell 共享一条连续标签带；选中项使用中性 `surface/surface-hover` 级背景与较亮前景，不使用饱和蓝色实底或 accent 下划线；非当前项透明/弱色，hover 轻量提亮。Shell 关闭按钮沿用同组中性反馈，标签带继续独立横滚，右侧新建 Shell、工作台箭头和 More 固定。桌面与窄屏保持现有栏头高度、命中区和 reduced-motion，不增加外框卡片、额外行、渐变或阴影。
+
+本方案不改变 AI/Shell 选择、连接或 Shell CRUD。真实 Chromium 1440×900、375×900 已验证 AI/Shell 选中、hover、两个真实 Shell、标签内部横滚及无操作区碰撞；全量 120 文件/2016 测试、生产构建和严格 OpenSpec 校验通过。
 
 | 类别 | 变更前 | 变更后 |
 |---|---|---|
@@ -373,9 +446,9 @@ actualWidth  = column.width ?? defaultWidth
 ### Phase 2：页面组合与壳层接入
 
 1. 新增 `web/src/pages/ParallelWorkspacePage.tsx`：共享 projects 解析、reducer、持久化、宽度、断点迁移与窄屏当前栏。
-2. 新增 `web/src/components/ParallelColumnNavigator.tsx`：常驻位置/总数、全部栏位状态与桌面/窄屏导航。
-3. 新增 `web/src/components/ParallelColumn.tsx`：栏头身份、AI/Shell 标签、Shell 请求状态机、单终端实例、唯一接管 UI 和接管锁。
-4. 新增 `web/src/parallel-workspace/parallel-workspace.css`：全幅高度链、桌面横滚、栏宽、导航、双焦点态和窄屏回退。
+2. 新增 `web/src/components/ParallelColumnNavigator.tsx`：按 D11 实现常驻紧凑步进/位置/屏外入口、全量导航弹层、键盘焦点归还和桌面/窄屏导航。
+3. 新增 `web/src/components/ParallelColumn.tsx`：按 D11 融合身份、AI/Shell 标签、新建与更多菜单；保留 Shell 请求状态机、单终端实例、唯一接管 UI 和接管锁。
+4. 新增 `web/src/parallel-workspace/parallel-workspace.css`：全幅高度链、双层紧凑工具条/栏头、弹层、桌面横滚、栏宽、双焦点态、克制动效、reduced-motion 和窄屏回退。
 5. 修改 `router.ts`、`App.tsx`、`AppShell.tsx` 接入 `#/parallel`；不复制 `TaskWorkbenchPage`，不改 Git/设置面板。
 
 ### Phase 3：契约与实机验收
@@ -416,7 +489,7 @@ actualWidth  = column.width ?? defaultWidth
 
 ### 视觉与可读性验收
 
-在 1440×900、15 寸 MacBook 默认终端偏好下分别验证默认 232px、折叠和最宽 480px 侧栏：560px 最小栏中的项目/任务/分支、agent/attention、AI/Shell 标签和输入提示不得互相覆盖，完整身份可经 tooltip/accessible name 获取，标签条独立横滚。验证两栏约 598px 默认宽度、三栏约 1692px 与四栏约 2258px 的总宽度（含 6px handle）均产生预期横滚；常驻导航可发现全部屏外栏。活动栏弱边框与终端输入强调框不得混淆，普通垂直 wheel 不转为工作区横滚，横向 overscroll 不触发浏览器历史导航。另在 375px 视口验证保存 1200px 的栏宽被窄屏临时忽略、无横向溢出，往返桌面后恢复 1200px。
+在 1440×900、15 寸 MacBook 默认终端偏好下分别验证默认 232px、折叠和最宽 480px 侧栏：560px 最小栏的单行任务名、agent/attention、AI/Shell 标签和固定控制簇不得互相覆盖，完整项目/任务/分支身份可经 tooltip/accessible name 获取，栏头内标签条独立横滚。验证两栏约 598px 默认宽度、三栏约 1692px 与四栏约 2258px 的总宽度（含 6px handle）均产生预期横滚；D12 固定位置/添加入口在任意横滚位置可用，弹层可发现全部屏外栏，桌面工作区 chrome≤40px 且无顶部工具条、导航卡片行、项目/分支第二行或独立标签行。活动栏弱边框与终端输入强调框不得混淆，普通垂直 wheel 不转为工作区横滚，横向 overscroll 不触发浏览器历史导航。另在 375px 视口验证 48px 单行栏头、保存 1200px 的栏宽被窄屏临时忽略、无横向溢出，往返桌面后恢复 1200px。空态添加、暗/亮主题、弹层键盘焦点归还、屏外/占位条目、更多菜单和 reduced-motion 均须实测。
 
 ### 真实浏览器与连接预算
 

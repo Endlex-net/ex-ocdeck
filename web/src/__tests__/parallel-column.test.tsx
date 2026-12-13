@@ -86,6 +86,7 @@ interface HarnessProps {
   onTabFocusIntent?: (intent: TabFocusIntent) => void;
   fallbackIdentity?: ParallelColumnIdentity;
   columnWidth?: number;
+  onOpenWorkbench?: (taskID: string) => void;
 }
 
 /** 模拟页面层：唯一持有 terminal 选择，写入经 onTerminalChange 回流。 */
@@ -99,6 +100,7 @@ function Harness({
   onTabFocusIntent,
   fallbackIdentity,
   columnWidth,
+  onOpenWorkbench,
 }: HarnessProps) {
   const [terminal, setTerminal] = useState<TerminalSelection>(initial);
   return (
@@ -111,6 +113,9 @@ function Harness({
         setTerminal(s);
       }}
       onRemove={() => {}}
+      onMove={() => {}}
+      canMoveEarlier
+      canMoveLater
       narrow={narrow}
       currentTaskID={currentTaskID}
       isActive={isActive}
@@ -118,6 +123,7 @@ function Harness({
       onTabFocusIntent={onTabFocusIntent}
       fallbackIdentity={fallbackIdentity}
       columnWidth={columnWidth}
+      onOpenWorkbench={onOpenWorkbench}
     />
   );
 }
@@ -184,6 +190,8 @@ describe('ParallelColumn：展示型身份回退与宽度变量', () => {
     await flush();
     expect(v.container.querySelector('.parallel-column-task-name')?.textContent).toBe('旧任务');
     expect(v.container.querySelector('.parallel-column-project')?.textContent).toBe('旧项目');
+    expect(v.container.querySelector('.parallel-column-middle-ellipsis')).toBeNull();
+    expect(v.container.querySelector('.parallel-column-branch')).toBeNull();
     expect(v.container.querySelector('.parallel-column-placeholder-title')?.textContent).toContain('任务信息暂不可用');
     expect(h.views).toHaveLength(0);
   });
@@ -234,7 +242,7 @@ describe('ParallelColumn：连接身份与单实例上界', () => {
     await flush();
     expect(h.live).toBe(1);
     expect(lastView().wsPath).toBe('/ws/terminal/shell/sh-b');
-    click(buttonByText(v.container, 'AI 终端'));
+    click(byLabel(v.container, 'AI 终端'));
     await flush();
     expect(lastView().wsPath).toBe('/ws/terminal/t1');
     expect(h.maxLive).toBe(1);
@@ -407,7 +415,7 @@ describe('ParallelColumn：失去运行就绪时在途 Shell 回包不产生副�
     await flush();
     const listsBefore = h.api.listTerminals.mock.calls.length;
     const create = holdNext('createTerminal');
-    click(buttonByText(v.container, '+ 新建'));
+    click(byLabel(v.container, '新建 Shell'));
     v.update({ snapshot: snap([]) });
     await flush();
     await settle(() => create.resolve({ terminal_id: 'sh-new' }));
@@ -422,7 +430,7 @@ describe('ParallelColumn：失去运行就绪时在途 Shell 回包不产生副�
     await flush();
     const listsBefore = h.api.listTerminals.mock.calls.length;
     const create = holdNext('createTerminal');
-    click(buttonByText(v.container, '+ 新建'));
+    click(byLabel(v.container, '新建 Shell'));
     v.update({ snapshot: snap([], 'boom') });
     await flush();
     await settle(() => create.reject(new h.ApiErrorStub(0, 'network_error', 'offline')));
@@ -470,13 +478,60 @@ describe('ParallelColumn：DOM 类名契约（designer parallel-workspace.css）
     expect(root?.classList.contains('parallel-column-active')).toBe(true);
     expect(root?.classList.contains('parallel-column-current')).toBe(true);
     expect(root?.classList.contains('is-active')).toBe(false);
-    const project = v.container.querySelector<HTMLElement>('.parallel-column-project .parallel-column-middle-ellipsis');
-    expect(project?.title).toBe('项目A');
-    expect(project?.getAttribute('aria-label')).toBe('项目A');
-    expect(project?.querySelectorAll('[aria-hidden]')).toHaveLength(2);
+    const project = v.container.querySelector<HTMLElement>('.parallel-column-project');
+    expect(project?.textContent).toBe('项目A');
+    expect(project?.querySelector('.parallel-column-middle-ellipsis')).toBeNull();
+    expect(v.container.querySelector('.parallel-column-branch')).toBeNull();
+    expect(v.container.querySelector('.parallel-column-header')?.textContent).not.toContain('feat/x');
     expect(v.container.querySelector('.parallel-column-task-name')?.textContent).toBe('任务 t1');
     expect(v.container.querySelector('.parallel-column-header-actions')).not.toBeNull();
     expect(v.container.querySelector('.parallel-column-task-line .parallel-column-status')).not.toBeNull();
+  });
+
+  it('工作台按钮仅显示箭头，位于 + 与 ⋯ 之间，点击只回调 taskID 且不改终端选择', () => {
+    const onOpenWorkbench = vi.fn();
+    const v = mount({ snapshot: snap([task('t1')]), onOpenWorkbench });
+
+    const actions = v.container.querySelector<HTMLElement>('.parallel-column-header-actions')!;
+    const buttons = [...actions.querySelectorAll<HTMLButtonElement>('button')];
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      '新建 Shell',
+      '打开任务工作台：项目A / 任务 t1',
+      '任务 t1 更多操作',
+    ]);
+
+    const workbench = buttons[1];
+    expect(workbench.disabled).toBe(false);
+    expect(workbench.title).toBe('打开任务工作台：项目A / 任务 t1');
+    expect(workbench.textContent?.trim()).toBe('→');
+    expect(workbench.querySelector('[aria-hidden]')?.textContent).toBe('→');
+    click(workbench);
+
+    expect(onOpenWorkbench).toHaveBeenCalledTimes(1);
+    expect(onOpenWorkbench).toHaveBeenCalledWith('t1');
+    expect(h.changes).toHaveLength(0);
+  });
+
+  it('任何解析或状态的工作台按钮都可点击，名称与标题一致，并逐一回调 taskID', () => {
+    const onOpenWorkbench = vi.fn();
+    const cases: Array<[string, ProjectsReadState, string]> = [
+      ['活动', snap([task('t1')]), '打开任务工作台：项目A / 任务 t1'],
+      ['挂起', snap([task('t1', 'suspended')]), '打开任务工作台：项目A / 任务 t1'],
+      ['缺失', snap([]), '打开任务工作台：t1'],
+      ['未解析', snap([], 'boom'), '打开任务工作台：t1'],
+      ['加载中', { projects: [], initialized: false, error: '' }, '打开任务工作台：t1'],
+    ];
+    for (const [, state, name] of cases) {
+      const v = mount({ snapshot: state, onOpenWorkbench });
+      const workbench = v.container.querySelector<HTMLButtonElement>('.parallel-column-workbench')!;
+      expect(workbench.disabled).toBe(false);
+      expect(workbench.getAttribute('aria-label')).toBe(name);
+      expect(workbench.title).toBe(name);
+      expect(workbench.textContent?.trim()).toBe('→');
+      click(workbench);
+      v.unmount();
+    }
+    expect(onOpenWorkbench.mock.calls).toEqual([['t1'], ['t1'], ['t1'], ['t1'], ['t1']]);
   });
 
   it('非当前窄屏栏不带 current 类', async () => {
@@ -522,7 +577,7 @@ describe('ParallelColumn：接管锁与 Shell 操作', () => {
       (lastView().onState as (s: string) => void)('replaced');
     });
     expect(v.container.textContent).toContain('此 Shell 终端已在其他标签页打开。接管后，另一标签页将断开。');
-    click(buttonByText(v.container, 'AI 终端'));
+    click(byLabel(v.container, 'AI 终端'));
     click(buttonByText(v.container, 'shell 1'));
     await flush();
     expect(lastView().active).toBe(false);
@@ -546,7 +601,7 @@ describe('ParallelColumn：接管锁与 Shell 操作', () => {
     h.api.listTerminals.mockResolvedValue([{ terminal_id: 'sh-a' }, { terminal_id: 'sh-new' }]);
     const v = mount({ snapshot: snap([task('t1', 'active', 'r1')]) });
     await flush();
-    click(buttonByText(v.container, '+ 新建'));
+    click(byLabel(v.container, '新建 Shell'));
     await flush();
     expect(h.changes).toEqual([{ kind: 'shell', shellID: 'sh-new' }]);
     expect(lastView().wsPath).toBe('/ws/terminal/shell/sh-new');
@@ -559,7 +614,7 @@ describe('ParallelColumn：接管锁与 Shell 操作', () => {
     const v = mount({ snapshot: snap([task('t1', 'active', 'r1')]) });
     await flush();
     const listsBefore = h.api.listTerminals.mock.calls.length;
-    click(buttonByText(v.container, '+ 新建'));
+    click(byLabel(v.container, '新建 Shell'));
     await flush();
     expect(v.container.textContent).toContain('操作结果未知，已重新读取 Shell 列表');
     expect(h.api.listTerminals.mock.calls.length).toBe(listsBefore + 1);
@@ -567,11 +622,27 @@ describe('ParallelColumn：接管锁与 Shell 操作', () => {
     expect(h.changes).toHaveLength(0);
   });
 
+  it('新建 Shell 忙碌时以 spinner 替代 + 图标并切换无障碍名称，完成后恢复', async () => {
+    const v = mount({ snapshot: snap([task('t1', 'active', 'r1')]) });
+    await flush();
+    const create = holdNext('createTerminal');
+    click(byLabel(v.container, '新建 Shell'));
+
+    const busy = byLabel(v.container, '新建 Shell，处理中');
+    expect(busy?.querySelector('.parallel-column-spinner')).not.toBeNull();
+    expect(busy?.textContent).toBe('');
+
+    await settle(() => create.resolve({ terminal_id: 'sh-new' }));
+    const idle = byLabel(v.container, '新建 Shell');
+    expect(idle?.textContent).toBe('+');
+    expect(idle?.querySelector('.parallel-column-spinner')).toBeNull();
+  });
+
   it('REST 401 不显示本栏错误，留给全局认证失效流程', async () => {
     h.api.createTerminal.mockRejectedValueOnce(new h.ApiErrorStub(401, 'unauthorized', 'x'));
     const v = mount({ snapshot: snap([task('t1', 'active', 'r1')]) });
     await flush();
-    click(buttonByText(v.container, '+ 新建'));
+    click(byLabel(v.container, '新建 Shell'));
     await flush();
     expect(v.container.textContent).not.toContain('操作结果未知');
     expect(h.changes).toHaveLength(0);
