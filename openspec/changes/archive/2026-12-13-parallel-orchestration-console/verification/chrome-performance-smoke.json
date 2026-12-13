@@ -1,0 +1,2007 @@
+{
+  "harness": "chrome-performance",
+  "task": "task4.5",
+  "mode": "smoke",
+  "startedAt": "2026-11-18T18:37:21+0900",
+  "config": {
+    "warm_s": 3,
+    "measure_s": 25,
+    "sample_s": 5,
+    "final_window_s": 10,
+    "echo_interval_s": 1.0,
+    "echo_min_samples": 1,
+    "scroll_s": 6,
+    "offscreen_cycles": 2,
+    "nav_cycles": 4,
+    "unmount_settle_s": 2.0
+  },
+  "thresholds": {
+    "echoP95Ms": 100.0,
+    "echoP99Ms": 200.0,
+    "framesP95Ms": 33.0,
+    "freezeMs": 200.0,
+    "offscreenReturnMs": 250.0,
+    "heapGrowthPct": 10.0,
+    "unmountHeapSlackMiB": 20.0,
+    "instanceMax": 4
+  },
+  "viewport": {
+    "width": 1440,
+    "height": 900,
+    "deviceScaleFactor": 2
+  },
+  "server": {
+    "baseUrl": "http://127.0.0.1:8799",
+    "pid": 62219
+  },
+  "fixture": [
+    {
+      "name": "p2-alpha",
+      "taskID": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+      "shellID": "ocdeck-36a74a26a68db9abcf6d2b8b00cfc6e5-shell-3"
+    },
+    {
+      "name": "p2-beta",
+      "taskID": "3e569b7bc5eb548e3ef508391210dd35",
+      "shellID": "ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-3"
+    },
+    {
+      "name": "p2-gamma",
+      "taskID": "840f17dbeb98c4ef9402007c3c409d4f",
+      "shellID": "ocdeck-840f17dbeb98c4ef9402007c3c409d4f-shell-3"
+    },
+    {
+      "name": "p2-delta",
+      "taskID": "a16447c92954a32ce9e7094b52318c09",
+      "shellID": "ocdeck-a16447c92954a32ce9e7094b52318c09-shell-3"
+    }
+  ],
+  "metrics": {
+    "baselineHeapBytes": 2511452,
+    "echo": {
+      "stats": {
+        "samples": 25,
+        "misses": 0,
+        "p50Ms": 110.0,
+        "p95Ms": 147.1,
+        "p99Ms": 152.7,
+        "maxMs": 152.7
+      },
+      "probes": [
+        {
+          "tSec": 11.49,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 80.2,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 12.57,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 111.2,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 13.57,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 144.8,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 14.57,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 143.0,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 15.55,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 111.3,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 16.58,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 111.4,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 17.58,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 139.5,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 18.6,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 152.7,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 19.51,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 95.6,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 20.47,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 59.2,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 21.61,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 127.0,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 22.5,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 72.6,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 23.57,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 138.7,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 24.52,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 81.9,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 25.53,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 98.3,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 26.62,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 130.2,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 27.52,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 84.4,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 28.53,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 97.5,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 29.59,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 147.1,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 30.51,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 76.7,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 31.58,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 105.9,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 32.55,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 110.0,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 33.5,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 88.8,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 34.48,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 72.6,
+          "domTextHasMarker": null
+        },
+        {
+          "tSec": 35.6,
+          "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+          "focusOk": true,
+          "arrivalObserved": true,
+          "arrivalBeforeEnter": false,
+          "drawKind": "webgl",
+          "latencyMs": 140.6,
+          "domTextHasMarker": null
+        }
+      ]
+    },
+    "measureFrames": {
+      "frames": 634,
+      "intervals": 633,
+      "freezeThresholdMs": 200.0,
+      "p50Ms": 34.19999998807907,
+      "p95Ms": 79.40000003576279,
+      "p99Ms": 83.40000003576279,
+      "maxMs": 129.10000002384186,
+      "freezes": 0
+    },
+    "heapSeriesMiB": [
+      {
+        "tSec": 0.0,
+        "postGcHeapMiB": 12.333,
+        "rssKiB": 1151328
+      },
+      {
+        "tSec": 5.02,
+        "postGcHeapMiB": 17.511,
+        "rssKiB": 1191840
+      },
+      {
+        "tSec": 10.06,
+        "postGcHeapMiB": 21.101,
+        "rssKiB": 1100080
+      },
+      {
+        "tSec": 15.06,
+        "postGcHeapMiB": 25.105,
+        "rssKiB": 949120
+      },
+      {
+        "tSec": 20.05,
+        "postGcHeapMiB": 27.992,
+        "rssKiB": 942704
+      },
+      {
+        "tSec": 25.05,
+        "postGcHeapMiB": 27.813,
+        "rssKiB": 707136
+      }
+    ],
+    "fourColumnIncrementalHeapBytes": 10420468,
+    "heapGrowthFinalWindowPct": 10.787,
+    "heapSlopeMiBPerMin": 16.2588,
+    "scrollFrames": {
+      "stats": {
+        "frames": 145,
+        "intervals": 144,
+        "freezeThresholdMs": 200.0,
+        "p50Ms": 38.60000002384186,
+        "p95Ms": 82.80000001192093,
+        "p99Ms": 83.90000003576279,
+        "maxMs": 84.60000002384186,
+        "freezes": 0
+      },
+      "scroll": {
+        "steps": 15,
+        "max": 1056
+      }
+    },
+    "offscreen": {
+      "cycles": [
+        {
+          "cycle": 0,
+          "offscreenBefore": true,
+          "targetFullyVisibleAfterScroll": true,
+          "targetIntersectsAfterScroll": true,
+          "visibleAfterScrollMs": 0.0,
+          "latencyMs": 125.6,
+          "drawKind": "webgl",
+          "sameWs": true
+        },
+        {
+          "cycle": 1,
+          "offscreenBefore": true,
+          "targetFullyVisibleAfterScroll": true,
+          "targetIntersectsAfterScroll": true,
+          "visibleAfterScrollMs": 0.1,
+          "latencyMs": 84.2,
+          "drawKind": "webgl",
+          "sameWs": true
+        }
+      ],
+      "maxMs": 125.6
+    },
+    "instances": {
+      "liveWebGL": 4,
+      "xtermRoots": 4,
+      "shellTabs": 4,
+      "pageTerminalSockets": 4,
+      "recorderOpenTerminalWs": 4
+    },
+    "navCycles": [
+      {
+        "cycle": 0,
+        "to": "ai",
+        "targetFullyVisible": true,
+        "authed": true,
+        "authMs": 174.0,
+        "created": 1,
+        "closed": 1
+      },
+      {
+        "cycle": 1,
+        "to": "shell",
+        "targetFullyVisible": true,
+        "authed": true,
+        "authMs": 142.0,
+        "created": 1,
+        "closed": 1
+      },
+      {
+        "cycle": 2,
+        "to": "ai",
+        "targetFullyVisible": true,
+        "authed": true,
+        "authMs": 163.0,
+        "created": 1,
+        "closed": 1
+      },
+      {
+        "cycle": 3,
+        "to": "shell",
+        "targetFullyVisible": true,
+        "authed": true,
+        "authMs": 114.0,
+        "created": 1,
+        "closed": 1
+      }
+    ],
+    "webglLoss": {
+      "lose": {
+        "ok": true,
+        "contextType": "webgl2"
+      },
+      "domDiagnostic": {
+        "xterm": true,
+        "classCounts": {
+          "xterm-viewport": 1,
+          "xterm-scrollable-element": 1,
+          "mac": 1,
+          "xterm-screen": 1,
+          "xterm-helpers": 1,
+          "xterm-helper-textarea": 1,
+          "composition-view": 1,
+          "xterm-decoration-container": 1,
+          "xterm-link-layer": 1,
+          "invisible": 2,
+          "scrollbar": 2,
+          "horizontal": 1,
+          "slider": 2,
+          "vertical": 1
+        },
+        "canvases": [
+          {
+            "w": 1080,
+            "h": 1360,
+            "webglLost": null
+          },
+          {
+            "w": 540,
+            "h": 680,
+            "webglLost": true
+          }
+        ]
+      },
+      "contextLostEvents": 1,
+      "liveWebGLBefore": 4,
+      "liveWebGLAfter": 3,
+      "domRowsChars": 0,
+      "domMaxSeq": 0,
+      "fallbackVisual": {
+        "clip": {
+          "x": 239,
+          "y": 203.6875,
+          "w": 558,
+          "h": 695.3125
+        },
+        "domRows": 40,
+        "domMaxSeq": 55976,
+        "distinctColors": 1910,
+        "pngPath": "chrome-performance-artifacts/webgl-loss-col1-column.png"
+      },
+      "focusBefore": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+      "focusAfter": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+      "connIdBefore": "91a79482-0390-4590-b659-e3f33c719caf",
+      "connIdAfter": "91a79482-0390-4590-b659-e3f33c719caf",
+      "newWsCreated": 0,
+      "echoAfterLoss": {
+        "tSec": 57.64,
+        "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+        "focusOk": true,
+        "arrivalObserved": true,
+        "arrivalBeforeEnter": false,
+        "drawKind": "dom",
+        "latencyMs": 1051.6,
+        "domTextHasMarker": false
+      },
+      "screenshot": "chrome-performance-artifacts/webgl-loss-col1.png"
+    },
+    "unmount": {
+      "routeLeftParallel": true,
+      "survivors": {
+        "columns": 0,
+        "xterm": 0,
+        "tabstrips": 0
+      },
+      "openTerminalWs": [],
+      "postGcHeapBytes": 5501908,
+      "baselineHeapBytes": 2511452,
+      "heapDeltaBytes": 2990456,
+      "inventoryAfter": {
+        "pageTimeouts": 0,
+        "pageIntervals": 2,
+        "openSockets": 0,
+        "liveWebGL": 0,
+        "rafLoopActive": false
+      },
+      "inventoryBaseline": {
+        "pageTimeouts": 0,
+        "pageIntervals": 2,
+        "openSockets": 0,
+        "liveWebGL": 0,
+        "rafLoopActive": false
+      },
+      "limitations": "page-JS setTimeout/setInterval and sockets/WebGL contexts only; browser-internal timers and microtasks are not observable"
+    }
+  },
+  "performanceMdWritten": false,
+  "chrome": {
+    "binary": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "browser": "Chrome/157.0.8103.79",
+    "protocolVersion": "1.3",
+    "profileDir": "/var/folders/yk/5bvypw1121s2h7mf08c1x0pr0000gn/T/ocd-par2/chrome-performance-profile",
+    "port": 9224,
+    "headless": true
+  },
+  "checks": [
+    {
+      "id": "S0.server",
+      "description": "fixture server healthy before run",
+      "pass": true,
+      "detail": 200
+    },
+    {
+      "id": "S0.chrome",
+      "description": "system Chrome major version is 157",
+      "pass": true,
+      "detail": "Chrome/157.0.8103.79"
+    },
+    {
+      "id": "S0.page",
+      "description": "empty parallel page loaded with probe installed",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "B.1",
+      "description": "baseline page has no columns or terminals",
+      "pass": true,
+      "detail": 0
+    },
+    {
+      "id": "B.2",
+      "description": "baseline post-GC heap and memory-infra dump with renderer and GPU processes",
+      "pass": true,
+      "detail": {
+        "requestSuccess": true,
+        "dumpProcesses": 11,
+        "types": [
+          "browser",
+          "gpu",
+          "pid-70906",
+          "pid-70907",
+          "pid-70911",
+          "pid-70916",
+          "pid-70917",
+          "pid-70918",
+          "pid-70946",
+          "pid-70948",
+          "renderer"
+        ]
+      }
+    },
+    {
+      "id": "L.1",
+      "description": "four shell columns rendered from seeded layout",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "L.2",
+      "description": "four shell WS authenticated",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "M.0",
+      "description": "post-GC samples in final 10s window >= 2 (comparable cadence)",
+      "pass": true,
+      "detail": [
+        15.06,
+        20.05,
+        25.05
+      ]
+    },
+    {
+      "id": "M.1",
+      "description": "post-GC heap growth over final 10s <= 10.0%",
+      "pass": false,
+      "detail": 10.787
+    },
+    {
+      "id": "E.0",
+      "description": "every echo probe ran with the target column focused",
+      "pass": true,
+      "detail": 0
+    },
+    {
+      "id": "E.5",
+      "description": "no echo arrival before its Enter keydown",
+      "pass": true,
+      "detail": 0
+    },
+    {
+      "id": "E.1",
+      "description": "echo samples >= 1",
+      "pass": true,
+      "detail": 25
+    },
+    {
+      "id": "E.2",
+      "description": "echo p95 <= 100.0 ms",
+      "pass": false,
+      "detail": 147.1
+    },
+    {
+      "id": "E.3",
+      "description": "echo p99 <= 200.0 ms",
+      "pass": true,
+      "detail": 152.7
+    },
+    {
+      "id": "E.4",
+      "description": "every echo probe painted (no misses)",
+      "pass": true,
+      "detail": 0
+    },
+    {
+      "id": "S.1",
+      "description": "scroll frame interval p95 <= 33.0 ms",
+      "pass": false,
+      "detail": 82.80000001192093
+    },
+    {
+      "id": "S.2",
+      "description": "no repeated freezes > 200.0 ms",
+      "pass": true,
+      "detail": 0
+    },
+    {
+      "id": "O.1",
+      "description": "every target was fully offscreen before scrollTo",
+      "pass": true,
+      "detail": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "O.2",
+      "description": "offscreen return to first render+rAF <= 250.0 ms (all cycles)",
+      "pass": true,
+      "detail": 125.6
+    },
+    {
+      "id": "O.3",
+      "description": "same WS identity (requestId and connId) across offscreen return",
+      "pass": true,
+      "detail": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "O.4",
+      "description": "target fully inside the container's visible rect right after scrollTo (draws before this are discarded)",
+      "pass": true,
+      "detail": [
+        true,
+        true
+      ]
+    },
+    {
+      "id": "I.1",
+      "description": "live WebGL terminal renderers <= 4",
+      "pass": true,
+      "detail": 4
+    },
+    {
+      "id": "I.2",
+      "description": "open terminal WS <= 4",
+      "pass": true,
+      "detail": 4
+    },
+    {
+      "id": "I.3",
+      "description": "terminal DOM roots <= 4",
+      "pass": true,
+      "detail": 4
+    },
+    {
+      "id": "N.1",
+      "description": "4 tab-switch cycles completed",
+      "pass": true,
+      "detail": 4
+    },
+    {
+      "id": "N.2",
+      "description": "each tab switch: exactly one new WS and one close, authenticated",
+      "pass": true,
+      "detail": []
+    },
+    {
+      "id": "N.3",
+      "description": "single terminal WS open for the switched column after cycles",
+      "pass": true,
+      "detail": 1
+    },
+    {
+      "id": "G.0",
+      "description": "WEBGL_lose_context applied to the terminal canvas",
+      "pass": true,
+      "detail": {
+        "ok": true,
+        "contextType": "webgl2"
+      }
+    },
+    {
+      "id": "G.1",
+      "description": "context loss observed and live WebGL count decreased",
+      "pass": true,
+      "detail": {
+        "lost": 1,
+        "before": 4,
+        "after": 3
+      }
+    },
+    {
+      "id": "G.2",
+      "description": "fallback renderer paints the visible terminal column (pixel variety), not only DOM rows",
+      "pass": true,
+      "detail": {
+        "distinctColors": 1910,
+        "domRowsChars": 0
+      }
+    },
+    {
+      "id": "G.3",
+      "description": "same WS connId, still open, no new WS",
+      "pass": true,
+      "detail": {
+        "connId": "91a79482-0390-4590-b659-e3f33c719caf"
+      }
+    },
+    {
+      "id": "G.4",
+      "description": "focus stays on the terminal column",
+      "pass": true,
+      "detail": {
+        "before": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+        "after": "36a74a26a68db9abcf6d2b8b00cfc6e5"
+      }
+    },
+    {
+      "id": "G.5",
+      "description": "raw input still echoed after loss: paint on the non-WebGL fallback (2d or dom), not WebGL",
+      "pass": true,
+      "detail": {
+        "tSec": 57.64,
+        "focusedTid": "36a74a26a68db9abcf6d2b8b00cfc6e5",
+        "focusOk": true,
+        "arrivalObserved": true,
+        "arrivalBeforeEnter": false,
+        "drawKind": "dom",
+        "latencyMs": 1051.6,
+        "domTextHasMarker": false
+      }
+    },
+    {
+      "id": "U.1",
+      "description": "route left the parallel page",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "U.2",
+      "description": "no open terminal WebSocket after unmount",
+      "pass": true,
+      "detail": []
+    },
+    {
+      "id": "U.3",
+      "description": "no column, xterm or tabstrip DOM survivors",
+      "pass": true,
+      "detail": {
+        "columns": 0,
+        "xterm": 0,
+        "tabstrips": 0
+      }
+    },
+    {
+      "id": "U.4",
+      "description": "no open page sockets or live WebGL contexts (probe inventory)",
+      "pass": true,
+      "detail": {
+        "pageTimeouts": 0,
+        "pageIntervals": 2,
+        "openSockets": 0,
+        "liveWebGL": 0,
+        "rafLoopActive": false
+      }
+    },
+    {
+      "id": "U.5",
+      "description": "post-GC heap within baseline + 20 MiB",
+      "pass": true,
+      "detail": 2.852
+    },
+    {
+      "id": "F.server",
+      "description": "fixture server still running and healthy",
+      "pass": true,
+      "detail": {
+        "pid": 62219,
+        "status": 200
+      }
+    },
+    {
+      "id": "F.chrome",
+      "description": "harness Chrome closed (no processes on the performance profile)",
+      "pass": true,
+      "detail": 0
+    }
+  ],
+  "checksTotal": 40,
+  "checksFailed": 3,
+  "phases": [
+    {
+      "name": "setup",
+      "startedAt": 0.0,
+      "notes": {},
+      "endedAt": 2.11,
+      "durationS": 2.11
+    },
+    {
+      "name": "baseline: empty parallel page",
+      "startedAt": 2.11,
+      "notes": {},
+      "endedAt": 6.34,
+      "durationS": 4.23
+    },
+    {
+      "name": "load: four shell columns",
+      "startedAt": 6.34,
+      "notes": {},
+      "endedAt": 11.24,
+      "durationS": 4.9
+    },
+    {
+      "name": "measure: 10 min four-column load with echo probes",
+      "startedAt": 11.24,
+      "notes": {},
+      "endedAt": 37.57,
+      "durationS": 26.33
+    },
+    {
+      "name": "scroll: 60 s scripted horizontal scrolling",
+      "startedAt": 37.58,
+      "notes": {},
+      "endedAt": 43.61,
+      "durationS": 6.03
+    },
+    {
+      "name": "offscreen return: scrollTo target and first render",
+      "startedAt": 43.61,
+      "notes": {},
+      "endedAt": 45.47,
+      "durationS": 1.86
+    },
+    {
+      "name": "instance bound: WebGL canvases and terminal sockets",
+      "startedAt": 45.47,
+      "notes": {},
+      "endedAt": 45.47,
+      "durationS": 0.0
+    },
+    {
+      "name": "navigation: tab-switch cycles",
+      "startedAt": 45.48,
+      "notes": {},
+      "endedAt": 53.53,
+      "durationS": 8.05
+    },
+    {
+      "name": "forced WebGL context loss on column 1",
+      "startedAt": 53.53,
+      "notes": {},
+      "endedAt": 58.6,
+      "durationS": 5.07
+    },
+    {
+      "name": "unmount to home: leaks and heap",
+      "startedAt": 58.6,
+      "notes": {},
+      "endedAt": 61.61,
+      "durationS": 3.01
+    }
+  ],
+  "samples": {
+    "baseline": {
+      "tSec": 0.01,
+      "jsHeapUsedBytes": 2511452,
+      "jsHeapTotalBytes": 2883584,
+      "nodes": 177,
+      "jsEventListeners": 162,
+      "rss": {
+        "byType": {
+          "browser": {
+            "count": 1,
+            "rssKiB": 214544
+          },
+          "gpu": {
+            "count": 1,
+            "rssKiB": 87328
+          },
+          "utility": {
+            "count": 2,
+            "rssKiB": 73744
+          },
+          "renderer": {
+            "count": 6,
+            "rssKiB": 494848
+          }
+        },
+        "pids": [
+          70896,
+          70905,
+          70906,
+          70907,
+          70911,
+          70913,
+          70916,
+          70917,
+          70918,
+          70946
+        ],
+        "totalRssKiB": 870464
+      },
+      "memoryInfra": {
+        "dumpProcesses": 11,
+        "byProcessType": {
+          "browser": {
+            "pid": 70896,
+            "bytesByAllocator": {
+              "global": 46469408
+            },
+            "totalBytes": 46469408
+          },
+          "gpu": {
+            "pid": 70905,
+            "bytesByAllocator": {
+              "gpu": 75908590,
+              "ioaccelerator": 16859136,
+              "iosurface": 36552704,
+              "malloc": 25376704,
+              "shared_memory": 6051652,
+              "skia": 127692
+            },
+            "totalBytes": 160876478
+          },
+          "pid-70906": {
+            "pid": 70906,
+            "bytesByAllocator": {
+              "malloc": 12233536,
+              "shared_memory": 923460,
+              "sqlite": 214976
+            },
+            "totalBytes": 13371972
+          },
+          "pid-70907": {
+            "pid": 70907,
+            "bytesByAllocator": {
+              "leveldatabase": 16416,
+              "malloc": 4587104,
+              "shared_memory": 350020,
+              "site_storage": 128
+            },
+            "totalBytes": 4953668
+          },
+          "pid-70911": {
+            "pid": 70911,
+            "bytesByAllocator": {
+              "blink_gc": 1268016,
+              "blink_objects": 2041536,
+              "malloc": 23590944,
+              "partition_alloc": 6742030,
+              "shared_memory": 764300,
+              "skia": 4668,
+              "v8": 9203736,
+              "web_cache": 348706
+            },
+            "totalBytes": 43963936
+          },
+          "renderer": {
+            "pid": 70913,
+            "bytesByAllocator": {
+              "blink_gc": 1310614,
+              "blink_objects": 1605728,
+              "cc": 24117248,
+              "gpu": 262016,
+              "malloc": 71470880,
+              "partition_alloc": 10314706,
+              "shared_memory": 1632588,
+              "site_storage": 272,
+              "skia": 242524,
+              "v8": 9924632,
+              "web_cache": 3957828
+            },
+            "totalBytes": 124839036
+          },
+          "pid-70916": {
+            "pid": 70916,
+            "bytesByAllocator": {
+              "blink_gc": 429586,
+              "blink_objects": 422368,
+              "malloc": 19100192,
+              "partition_alloc": 1835008,
+              "shared_memory": 616844,
+              "v8": 6006880
+            },
+            "totalBytes": 28410878
+          },
+          "pid-70917": {
+            "pid": 70917,
+            "bytesByAllocator": {
+              "blink_gc": 458500,
+              "blink_objects": 426224,
+              "malloc": 18974656,
+              "partition_alloc": 1802240,
+              "shared_memory": 616844,
+              "v8": 6006880
+            },
+            "totalBytes": 28285344
+          },
+          "pid-70918": {
+            "pid": 70918,
+            "bytesByAllocator": {
+              "blink_gc": 455880,
+              "blink_objects": 428848,
+              "malloc": 20143424,
+              "partition_alloc": 1966080,
+              "shared_memory": 616844,
+              "v8": 6105184
+            },
+            "totalBytes": 29716260
+          },
+          "pid-70946": {
+            "pid": 70946,
+            "bytesByAllocator": {
+              "blink_gc": 257706,
+              "blink_objects": 397648,
+              "malloc": 13418944,
+              "partition_alloc": 1638400,
+              "shared_memory": 485772,
+              "v8": 5054520
+            },
+            "totalBytes": 21252990
+          },
+          "pid-70948": {
+            "pid": 70948,
+            "bytesByAllocator": {
+              "malloc": 4660448,
+              "shared_memory": 1562436
+            },
+            "totalBytes": 6222884
+          }
+        },
+        "dumpSuccess": true
+      },
+      "inventory": {
+        "pageTimeouts": 0,
+        "pageIntervals": 2,
+        "openSockets": 0,
+        "liveWebGL": 0,
+        "rafLoopActive": false
+      }
+    },
+    "loadStart": {
+      "tSec": 0.02,
+      "jsHeapUsedBytes": 12931920,
+      "jsHeapTotalBytes": 14139392,
+      "nodes": 495,
+      "jsEventListeners": 418,
+      "rss": {
+        "byType": {
+          "browser": {
+            "count": 1,
+            "rssKiB": 222160
+          },
+          "gpu": {
+            "count": 1,
+            "rssKiB": 125600
+          },
+          "utility": {
+            "count": 3,
+            "rssKiB": 116512
+          },
+          "renderer": {
+            "count": 7,
+            "rssKiB": 687056
+          }
+        },
+        "pids": [
+          70896,
+          70905,
+          70906,
+          70907,
+          70911,
+          70913,
+          70916,
+          70917,
+          70918,
+          70948,
+          70970,
+          70971
+        ],
+        "totalRssKiB": 1151328
+      },
+      "memoryInfra": {
+        "dumpProcesses": 12,
+        "byProcessType": {
+          "browser": {
+            "pid": 70896,
+            "bytesByAllocator": {
+              "global": 151169328
+            },
+            "totalBytes": 151169328
+          },
+          "gpu": {
+            "pid": 70905,
+            "bytesByAllocator": {
+              "gpu": 987477130,
+              "ioaccelerator": 413958144,
+              "iosurface": 121765888,
+              "malloc": 58566752,
+              "shared_memory": 20338004,
+              "skia": 18060238
+            },
+            "totalBytes": 1620166156
+          },
+          "pid-70906": {
+            "pid": 70906,
+            "bytesByAllocator": {
+              "malloc": 14425312,
+              "shared_memory": 1578324,
+              "sqlite": 359408
+            },
+            "totalBytes": 16363044
+          },
+          "pid-70907": {
+            "pid": 70907,
+            "bytesByAllocator": {
+              "leveldatabase": 24624,
+              "malloc": 6417344,
+              "shared_memory": 415060
+            },
+            "totalBytes": 6857028
+          },
+          "pid-70911": {
+            "pid": 70911,
+            "bytesByAllocator": {
+              "blink_gc": 1268016,
+              "blink_objects": 2041536,
+              "malloc": 24144672,
+              "partition_alloc": 6742030,
+              "shared_memory": 726356,
+              "skia": 4668,
+              "v8": 9138200,
+              "web_cache": 348706
+            },
+            "totalBytes": 44414184
+          },
+          "renderer": {
+            "pid": 70913,
+            "bytesByAllocator": {
+              "blink_gc": 11554588,
+              "blink_objects": 4567216,
+              "canvas": 81810432,
+              "cc": 57769984,
+              "gpu": 33815808,
+              "malloc": 173595520,
+              "partition_alloc": 21894446,
+              "shared_memory": 19960788,
+              "site_storage": 1620,
+              "skia": 771774,
+              "v8": 32206616,
+              "web_cache": 9191708,
+              "webgl": 50636048
+            },
+            "totalBytes": 497776548
+          },
+          "pid-70916": {
+            "pid": 70916,
+            "bytesByAllocator": {
+              "blink_gc": 429586,
+              "blink_objects": 422368,
+              "malloc": 19589376,
+              "partition_alloc": 1835008,
+              "shared_memory": 611668,
+              "v8": 5843040
+            },
+            "totalBytes": 28731046
+          },
+          "pid-70917": {
+            "pid": 70917,
+            "bytesByAllocator": {
+              "blink_gc": 458500,
+              "blink_objects": 426224,
+              "malloc": 19696352,
+              "partition_alloc": 1802240,
+              "shared_memory": 611668,
+              "v8": 5843040
+            },
+            "totalBytes": 28838024
+          },
+          "pid-70918": {
+            "pid": 70918,
+            "bytesByAllocator": {
+              "blink_gc": 455880,
+              "blink_objects": 428848,
+              "malloc": 20742880,
+              "partition_alloc": 1966080,
+              "shared_memory": 611668,
+              "v8": 5941344
+            },
+            "totalBytes": 30146700
+          },
+          "pid-70948": {
+            "pid": 70948,
+            "bytesByAllocator": {
+              "malloc": 12090912,
+              "shared_memory": 6296916
+            },
+            "totalBytes": 18387828
+          },
+          "pid-70970": {
+            "pid": 70970,
+            "bytesByAllocator": {
+              "blink_gc": 257706,
+              "blink_objects": 397648,
+              "malloc": 13418464,
+              "partition_alloc": 1638400,
+              "shared_memory": 496980,
+              "v8": 5054520
+            },
+            "totalBytes": 21263718
+          },
+          "pid-70971": {
+            "pid": 70971,
+            "bytesByAllocator": {
+              "blink_gc": 438814,
+              "blink_objects": 576976,
+              "malloc": 22170176,
+              "partition_alloc": 3979387,
+              "shared_memory": 611668,
+              "v8": 8456232,
+              "web_cache": 1099046
+            },
+            "totalBytes": 37332299
+          }
+        },
+        "dumpSuccess": true
+      },
+      "inventory": {
+        "pageTimeouts": 0,
+        "pageIntervals": 2,
+        "openSockets": 4,
+        "liveWebGL": 4,
+        "rafLoopActive": false
+      }
+    },
+    "measure": [
+      {
+        "tSec": 0.0,
+        "jsHeapUsedBytes": 12931920,
+        "jsHeapTotalBytes": 14139392,
+        "nodes": 495,
+        "jsEventListeners": 418,
+        "rss": {
+          "byType": {
+            "browser": {
+              "count": 1,
+              "rssKiB": 222160
+            },
+            "gpu": {
+              "count": 1,
+              "rssKiB": 125600
+            },
+            "utility": {
+              "count": 3,
+              "rssKiB": 116512
+            },
+            "renderer": {
+              "count": 7,
+              "rssKiB": 687056
+            }
+          },
+          "pids": [
+            70896,
+            70905,
+            70906,
+            70907,
+            70911,
+            70913,
+            70916,
+            70917,
+            70918,
+            70948,
+            70970,
+            70971
+          ],
+          "totalRssKiB": 1151328
+        },
+        "memoryInfra": {
+          "dumpProcesses": 12,
+          "byProcessType": {
+            "browser": {
+              "pid": 70896,
+              "bytesByAllocator": {
+                "global": 151169328
+              },
+              "totalBytes": 151169328
+            },
+            "gpu": {
+              "pid": 70905,
+              "bytesByAllocator": {
+                "gpu": 987477130,
+                "ioaccelerator": 413958144,
+                "iosurface": 121765888,
+                "malloc": 58566752,
+                "shared_memory": 20338004,
+                "skia": 18060238
+              },
+              "totalBytes": 1620166156
+            },
+            "pid-70906": {
+              "pid": 70906,
+              "bytesByAllocator": {
+                "malloc": 14425312,
+                "shared_memory": 1578324,
+                "sqlite": 359408
+              },
+              "totalBytes": 16363044
+            },
+            "pid-70907": {
+              "pid": 70907,
+              "bytesByAllocator": {
+                "leveldatabase": 24624,
+                "malloc": 6417344,
+                "shared_memory": 415060
+              },
+              "totalBytes": 6857028
+            },
+            "pid-70911": {
+              "pid": 70911,
+              "bytesByAllocator": {
+                "blink_gc": 1268016,
+                "blink_objects": 2041536,
+                "malloc": 24144672,
+                "partition_alloc": 6742030,
+                "shared_memory": 726356,
+                "skia": 4668,
+                "v8": 9138200,
+                "web_cache": 348706
+              },
+              "totalBytes": 44414184
+            },
+            "renderer": {
+              "pid": 70913,
+              "bytesByAllocator": {
+                "blink_gc": 11554588,
+                "blink_objects": 4567216,
+                "canvas": 81810432,
+                "cc": 57769984,
+                "gpu": 33815808,
+                "malloc": 173595520,
+                "partition_alloc": 21894446,
+                "shared_memory": 19960788,
+                "site_storage": 1620,
+                "skia": 771774,
+                "v8": 32206616,
+                "web_cache": 9191708,
+                "webgl": 50636048
+              },
+              "totalBytes": 497776548
+            },
+            "pid-70916": {
+              "pid": 70916,
+              "bytesByAllocator": {
+                "blink_gc": 429586,
+                "blink_objects": 422368,
+                "malloc": 19589376,
+                "partition_alloc": 1835008,
+                "shared_memory": 611668,
+                "v8": 5843040
+              },
+              "totalBytes": 28731046
+            },
+            "pid-70917": {
+              "pid": 70917,
+              "bytesByAllocator": {
+                "blink_gc": 458500,
+                "blink_objects": 426224,
+                "malloc": 19696352,
+                "partition_alloc": 1802240,
+                "shared_memory": 611668,
+                "v8": 5843040
+              },
+              "totalBytes": 28838024
+            },
+            "pid-70918": {
+              "pid": 70918,
+              "bytesByAllocator": {
+                "blink_gc": 455880,
+                "blink_objects": 428848,
+                "malloc": 20742880,
+                "partition_alloc": 1966080,
+                "shared_memory": 611668,
+                "v8": 5941344
+              },
+              "totalBytes": 30146700
+            },
+            "pid-70948": {
+              "pid": 70948,
+              "bytesByAllocator": {
+                "malloc": 12090912,
+                "shared_memory": 6296916
+              },
+              "totalBytes": 18387828
+            },
+            "pid-70970": {
+              "pid": 70970,
+              "bytesByAllocator": {
+                "blink_gc": 257706,
+                "blink_objects": 397648,
+                "malloc": 13418464,
+                "partition_alloc": 1638400,
+                "shared_memory": 496980,
+                "v8": 5054520
+              },
+              "totalBytes": 21263718
+            },
+            "pid-70971": {
+              "pid": 70971,
+              "bytesByAllocator": {
+                "blink_gc": 438814,
+                "blink_objects": 576976,
+                "malloc": 22170176,
+                "partition_alloc": 3979387,
+                "shared_memory": 611668,
+                "v8": 8456232,
+                "web_cache": 1099046
+              },
+              "totalBytes": 37332299
+            }
+          },
+          "dumpSuccess": true
+        },
+        "inventory": {
+          "pageTimeouts": 0,
+          "pageIntervals": 2,
+          "openSockets": 4,
+          "liveWebGL": 4,
+          "rafLoopActive": false
+        }
+      },
+      {
+        "tSec": 5.02,
+        "jsHeapUsedBytes": 18361904,
+        "jsHeapTotalBytes": 19120128,
+        "nodes": 504,
+        "jsEventListeners": 420,
+        "rss": {
+          "byType": {
+            "browser": {
+              "count": 1,
+              "rssKiB": 233456
+            },
+            "gpu": {
+              "count": 1,
+              "rssKiB": 117952
+            },
+            "utility": {
+              "count": 3,
+              "rssKiB": 133104
+            },
+            "renderer": {
+              "count": 7,
+              "rssKiB": 707328
+            }
+          },
+          "pids": [
+            70896,
+            70905,
+            70906,
+            70907,
+            70911,
+            70913,
+            70916,
+            70917,
+            70918,
+            70948,
+            70970,
+            70971
+          ],
+          "totalRssKiB": 1191840
+        }
+      },
+      {
+        "tSec": 10.06,
+        "jsHeapUsedBytes": 22125588,
+        "jsHeapTotalBytes": 22790144,
+        "nodes": 515,
+        "jsEventListeners": 420,
+        "rss": {
+          "byType": {
+            "browser": {
+              "count": 1,
+              "rssKiB": 207536
+            },
+            "gpu": {
+              "count": 1,
+              "rssKiB": 115760
+            },
+            "utility": {
+              "count": 3,
+              "rssKiB": 124656
+            },
+            "renderer": {
+              "count": 7,
+              "rssKiB": 652128
+            }
+          },
+          "pids": [
+            70896,
+            70905,
+            70906,
+            70907,
+            70911,
+            70913,
+            70916,
+            70917,
+            70918,
+            70948,
+            70970,
+            70971
+          ],
+          "totalRssKiB": 1100080
+        }
+      },
+      {
+        "tSec": 15.06,
+        "jsHeapUsedBytes": 26323992,
+        "jsHeapTotalBytes": 27246592,
+        "nodes": 526,
+        "jsEventListeners": 420,
+        "rss": {
+          "byType": {
+            "browser": {
+              "count": 1,
+              "rssKiB": 200512
+            },
+            "gpu": {
+              "count": 1,
+              "rssKiB": 110704
+            },
+            "utility": {
+              "count": 3,
+              "rssKiB": 104848
+            },
+            "renderer": {
+              "count": 6,
+              "rssKiB": 533056
+            }
+          },
+          "pids": [
+            70896,
+            70905,
+            70906,
+            70907,
+            70911,
+            70913,
+            70916,
+            70917,
+            70918,
+            70948,
+            70970
+          ],
+          "totalRssKiB": 949120
+        }
+      },
+      {
+        "tSec": 20.05,
+        "jsHeapUsedBytes": 29351732,
+        "jsHeapTotalBytes": 30130176,
+        "nodes": 536,
+        "jsEventListeners": 420,
+        "rss": {
+          "byType": {
+            "browser": {
+              "count": 1,
+              "rssKiB": 190272
+            },
+            "gpu": {
+              "count": 1,
+              "rssKiB": 106640
+            },
+            "utility": {
+              "count": 3,
+              "rssKiB": 101312
+            },
+            "renderer": {
+              "count": 6,
+              "rssKiB": 544480
+            }
+          },
+          "pids": [
+            70896,
+            70905,
+            70906,
+            70907,
+            70911,
+            70913,
+            70916,
+            70917,
+            70918,
+            70948,
+            70970
+          ],
+          "totalRssKiB": 942704
+        }
+      },
+      {
+        "tSec": 25.05,
+        "jsHeapUsedBytes": 29163660,
+        "jsHeapTotalBytes": 29868032,
+        "nodes": 546,
+        "jsEventListeners": 420,
+        "rss": {
+          "byType": {
+            "browser": {
+              "count": 1,
+              "rssKiB": 186320
+            },
+            "gpu": {
+              "count": 1,
+              "rssKiB": 90384
+            },
+            "utility": {
+              "count": 3,
+              "rssKiB": 98384
+            },
+            "renderer": {
+              "count": 3,
+              "rssKiB": 332048
+            }
+          },
+          "pids": [
+            70896,
+            70905,
+            70906,
+            70907,
+            70911,
+            70913,
+            70948,
+            70970
+          ],
+          "totalRssKiB": 707136
+        },
+        "memoryInfra": {
+          "dumpProcesses": 8,
+          "byProcessType": {
+            "browser": {
+              "pid": 70896,
+              "bytesByAllocator": {
+                "global": 232555840
+              },
+              "totalBytes": 232555840
+            },
+            "gpu": {
+              "pid": 70905,
+              "bytesByAllocator": {
+                "gpu": 2846518258,
+                "ioaccelerator": 1295187968,
+                "iosurface": 188235776,
+                "malloc": 59470944,
+                "shared_memory": 41259008,
+                "skia": 383054
+              },
+              "totalBytes": 4431055008
+            },
+            "pid-70906": {
+              "pid": 70906,
+              "bytesByAllocator": {
+                "malloc": 15262496,
+                "shared_memory": 593920,
+                "sqlite": 435872
+              },
+              "totalBytes": 16292288
+            },
+            "pid-70907": {
+              "pid": 70907,
+              "bytesByAllocator": {
+                "leveldatabase": 32832,
+                "malloc": 6773952,
+                "shared_memory": 20480
+              },
+              "totalBytes": 6827264
+            },
+            "pid-70911": {
+              "pid": 70911,
+              "bytesByAllocator": {
+                "blink_gc": 1303742,
+                "blink_objects": 2005808,
+                "malloc": 19489120,
+                "partition_alloc": 4907022,
+                "shared_memory": 86016,
+                "skia": 4668,
+                "v8": 9138200,
+                "web_cache": 348706
+              },
+              "totalBytes": 37283282
+            },
+            "renderer": {
+              "pid": 70913,
+              "bytesByAllocator": {
+                "blink_gc": 20862012,
+                "blink_objects": 4697008,
+                "canvas": 241193984,
+                "cc": 37552128,
+                "gpu": 77986944,
+                "malloc": 197415264,
+                "partition_alloc": 22451492,
+                "shared_memory": 43126336,
+                "site_storage": 1620,
+                "skia": 1900124,
+                "v8": 62887688,
+                "web_cache": 9191708,
+                "webgl": 59448848
+              },
+              "totalBytes": 778715156
+            },
+            "pid-70948": {
+              "pid": 70948,
+              "bytesByAllocator": {
+                "malloc": 14702880,
+                "shared_memory": 1527808
+              },
+              "totalBytes": 16230688
+            },
+            "pid-70970": {
+              "pid": 70970,
+              "bytesByAllocator": {
+                "blink_gc": 257644,
+                "blink_objects": 397712,
+                "malloc": 11662176,
+                "partition_alloc": 1277952,
+                "shared_memory": 102400,
+                "v8": 4890680
+              },
+              "totalBytes": 18588564
+            }
+          },
+          "dumpSuccess": true
+        }
+      }
+    ],
+    "unmount": {
+      "tSec": 0.05,
+      "jsHeapUsedBytes": 5501908,
+      "jsHeapTotalBytes": 7077888,
+      "nodes": 235,
+      "jsEventListeners": 177,
+      "rss": {
+        "byType": {
+          "browser": {
+            "count": 1,
+            "rssKiB": 222096
+          },
+          "gpu": {
+            "count": 1,
+            "rssKiB": 163040
+          },
+          "utility": {
+            "count": 3,
+            "rssKiB": 97632
+          },
+          "renderer": {
+            "count": 3,
+            "rssKiB": 381248
+          }
+        },
+        "pids": [
+          70896,
+          70905,
+          70906,
+          70907,
+          70911,
+          70913,
+          70948,
+          70970
+        ],
+        "totalRssKiB": 864016
+      },
+      "memoryInfra": {
+        "dumpProcesses": 8,
+        "byProcessType": {
+          "browser": {
+            "pid": 70896,
+            "bytesByAllocator": {
+              "global": 227539520
+            },
+            "totalBytes": 227539520
+          },
+          "gpu": {
+            "pid": 70905,
+            "bytesByAllocator": {
+              "gpu": 1543832648,
+              "ioaccelerator": 647299072,
+              "iosurface": 179994624,
+              "malloc": 70081952,
+              "shared_memory": 34017280,
+              "skia": 14181288
+            },
+            "totalBytes": 2489406864
+          },
+          "pid-70906": {
+            "pid": 70906,
+            "bytesByAllocator": {
+              "malloc": 12688128,
+              "shared_memory": 135168,
+              "sqlite": 435872
+            },
+            "totalBytes": 13259168
+          },
+          "pid-70907": {
+            "pid": 70907,
+            "bytesByAllocator": {
+              "leveldatabase": 32832,
+              "malloc": 6475200,
+              "shared_memory": 36864,
+              "site_storage": 52
+            },
+            "totalBytes": 6544948
+          },
+          "pid-70911": {
+            "pid": 70911,
+            "bytesByAllocator": {
+              "blink_gc": 1303742,
+              "blink_objects": 2005808,
+              "malloc": 20800864,
+              "partition_alloc": 4907034,
+              "shared_memory": 206164,
+              "skia": 4668,
+              "v8": 9138200,
+              "web_cache": 348706
+            },
+            "totalBytes": 38715186
+          },
+          "renderer": {
+            "pid": 70913,
+            "bytesByAllocator": {
+              "blink_gc": 19286058,
+              "blink_objects": 2963600,
+              "cc": 285816384,
+              "discardable": 12550144,
+              "gpu": 63831296,
+              "malloc": 218532896,
+              "partition_alloc": 22123914,
+              "shared_memory": 46261204,
+              "site_storage": 1540,
+              "skia": 2037254,
+              "v8": 16989944,
+              "web_cache": 9191708,
+              "webgl": 51996872
+            },
+            "totalBytes": 751582814
+          },
+          "pid-70948": {
+            "pid": 70948,
+            "bytesByAllocator": {
+              "malloc": 16286400,
+              "shared_memory": 577536
+            },
+            "totalBytes": 16863936
+          },
+          "pid-70970": {
+            "pid": 70970,
+            "bytesByAllocator": {
+              "blink_gc": 257644,
+              "blink_objects": 397712,
+              "malloc": 13996384,
+              "partition_alloc": 1277952,
+              "shared_memory": 206164,
+              "v8": 4890680
+            },
+            "totalBytes": 21026536
+          }
+        },
+        "dumpSuccess": true
+      },
+      "inventory": {
+        "pageTimeouts": 0,
+        "pageIntervals": 2,
+        "openSockets": 0,
+        "liveWebGL": 0,
+        "rafLoopActive": false
+      }
+    }
+  },
+  "events": {
+    "wsCreated": 8,
+    "wsClosed": 8,
+    "wsFrameSent": 1031,
+    "wsFrameReceived": 12745,
+    "wsFrameError": 0,
+    "httpSummary": {
+      "GET /api/v1/projects": {
+        "count": 3,
+        "statuses": {
+          "200": 3
+        },
+        "failed": 0,
+        "open": 0
+      },
+      "GET /api/v1/server/status": {
+        "count": 3,
+        "statuses": {
+          "200": 3
+        },
+        "failed": 0,
+        "open": 0
+      },
+      "GET /api/v1/palette/config": {
+        "count": 2,
+        "statuses": {
+          "200": 2
+        },
+        "failed": 0,
+        "open": 0
+      },
+      "GET /api/v1/tasks/:id/terminals": {
+        "count": 4,
+        "statuses": {
+          "200": 4
+        },
+        "failed": 0,
+        "open": 0
+      },
+      "GET /api/v1/projects/stream": {
+        "count": 1,
+        "statuses": {
+          "failed": 1
+        },
+        "failed": 1,
+        "open": 0
+      }
+    }
+  },
+  "result": "smoke-fail",
+  "finishedAt": "2026-11-18T18:38:23+0900",
+  "performanceVerdict": "not-evaluated (smoke durations)"
+}

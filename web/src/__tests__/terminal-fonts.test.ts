@@ -49,7 +49,11 @@ const atlasClearSpy = vi.fn();
 vi.mock('@xterm/addon-webgl', () => ({
   WebglAddon: vi.fn(function WebglAddonMock(this: unknown) {
     if (harness.webglThrowOnConstruct) throw new Error('WebGL unavailable');
-    return { dispose: vi.fn(), clearTextureAtlas: atlasClearSpy };
+    return {
+      dispose: vi.fn(),
+      clearTextureAtlas: atlasClearSpy,
+      onContextLoss: vi.fn(() => ({ dispose: vi.fn() })),
+    };
   }),
 }));
 vi.mock('@xterm/addon-web-links', () => ({

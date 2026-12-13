@@ -230,8 +230,11 @@ export class TermSession {
     // 门控，本场景协商不成立，不可用。
     this.term.attachCustomKeyEventHandler((ev) => this.handleCustomKey(ev));
     try {
-      this.webgl = new WebglAddon();
-      this.term.loadAddon(this.webgl);
+      const webgl = new WebglAddon();
+      this.term.loadAddon(webgl);
+      // context loss（GPU 重置等）：仅释放该 addon，xterm 回落默认 renderer；不重建终端/连接/焦点/锁。
+      webgl.onContextLoss(() => this.onWebglContextLoss(webgl));
+      this.webgl = webgl;
     } catch {
       this.webgl = null; // WebGL 不可用时回退 DOM renderer 渲染
     }
@@ -453,6 +456,7 @@ export class TermSession {
   dispose(): void {
     this.disposed = true;
     aliveSessions.delete(this);
+    this.webgl = null; // 随 term.dispose 释放 addon，此后 context loss 回调必须空操作
     this.clearTimer();
     this.closeSocket();
     this.observer.disconnect();
@@ -487,6 +491,17 @@ export class TermSession {
     if (this.disposed) return;
     this.webgl?.clearTextureAtlas();
     this.term.refresh(0, this.term.rows - 1);
+  }
+
+  /**
+   * WebGL context loss 回退（parallel-orchestration-console D9）：释放已失效的 addon，
+   * xterm 6 dispose 后回落默认 renderer。仅作用于当前仍持有的同一 addon；
+   * 不重建 xterm、不替换 WS/connId、不转移焦点、不改变锁状态。
+   */
+  private onWebglContextLoss(addon: WebglAddon): void {
+    if (this.disposed || this.webgl !== addon) return;
+    this.webgl = null;
+    addon.dispose();
   }
 
   // ---------- 锁定对外接口（design D8） ----------

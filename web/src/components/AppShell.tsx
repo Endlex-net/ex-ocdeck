@@ -1,6 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useHashRoute, resolveRoute } from '../router';
 import { useMediaQuery, useProjects } from '../hooks';
+import {
+  loadNavigationParallelVisible,
+  subscribeNavigationPreferences,
+  useNavigationParallelVisible,
+} from '../navigation-preferences';
 import { requestTerminalFocus } from '../terminal/focus-request';
 import { ResizeHandle, usePersistedSize } from './resize';
 import { ServerStatusBanner } from './ServerStatusBanner';
@@ -67,6 +72,20 @@ export function AppShell({
   // 折叠只切 body class 不动 width state——⌘B 展开恢复持久化宽度。
   const sidebar = usePersistedSize('ocdeck:sidebar-width', 232, 180, 480, true);
   const narrowTop = useMediaQuery('(max-width: 767px)');
+  const parallelVisible = useNavigationParallelVisible();
+  const homeLinkRef = useRef<HTMLAnchorElement>(null);
+  const parallelLinkRef = useRef<HTMLAnchorElement>(null);
+
+  // 导航链接自身获得焦点时被隐藏（跨标签页变更）：焦点移到指挥中心，避免落到 body。
+  // 订阅回调在 React 重渲染前同步执行，此时 DOM 仍保留该链接。
+  useEffect(
+    () =>
+      subscribeNavigationPreferences(() => {
+        if (loadNavigationParallelVisible()) return;
+        if (document.activeElement === parallelLinkRef.current) homeLinkRef.current?.focus();
+      }),
+    [],
+  );
 
   // 同步 body.od-side-collapsed（与 design-system.css 折叠规则、ocdeck-sidebar.js 行为一致）。
   useEffect(() => {
@@ -93,9 +112,9 @@ export function AppShell({
   // 重定向在 App.tsx 处理，壳层只读当前 page 用于高亮。这里 res.kind === 'redirect' 时高亮为 home。
   const currentPage = res.kind === 'page' ? res.page : 'home';
   const currentTaskID = res.kind === 'page' && res.page === 'task' ? res.taskID : undefined;
-  // 工作台需确定高度链（终端 pane 绝对定位）：fullbleed 模式解除 od-content 的 max-width/padding，
-  // 让 .workbench height:100% 链路经 .od-main(flex:1) → .od-content(flex:1) 到达视口高度。
-  const fullbleed = res.kind === 'page' && res.page === 'task';
+  // 工作台与并行工作区需确定高度链（终端 pane 绝对定位 / 栏容器高度）：fullbleed 模式解除 od-content 的
+  // max-width/padding，让 height:100% 链路经 .od-main(flex:1) → .od-content(flex:1) 到达视口高度。
+  const fullbleed = res.kind === 'page' && (res.page === 'task' || res.page === 'parallel');
 
   return (
     <div
@@ -115,6 +134,7 @@ export function AppShell({
 
         <nav className="od-nav" data-od-id="global-nav">
           <a
+            ref={homeLinkRef}
             className="od-nav-item"
             href="#/"
             aria-current={currentPage === 'home' ? 'page' : undefined}
@@ -123,6 +143,18 @@ export function AppShell({
             <HomeIcon />
             <span className="od-nav-label">指挥中心</span>
           </a>
+          {parallelVisible && (
+            <a
+              ref={parallelLinkRef}
+              className="od-nav-item"
+              href="#/parallel"
+              aria-current={currentPage === 'parallel' ? 'page' : undefined}
+              title="并行工作区"
+            >
+              <ParallelIcon />
+              <span className="od-nav-label">并行工作区</span>
+            </a>
+          )}
 
           <div className="od-nav-group">任务</div>
           {collapsed && !narrowTop ? (
@@ -266,6 +298,28 @@ function SidebarTaskGroups({ projects, currentTaskID }: { projects: Project[]; c
         </div>
       ))}
     </>
+  );
+}
+
+/** 并行工作区导航图标（三栏）：与 icons.tsx 同规格（24 viewBox、1.6 描边、currentColor）。 */
+function ParallelIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="1em"
+      height="1em"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="3" y="4" width="5" height="16" rx="1" />
+      <rect x="10" y="4" width="4" height="16" rx="1" />
+      <rect x="16" y="4" width="5" height="16" rx="1" />
+    </svg>
   );
 }
 

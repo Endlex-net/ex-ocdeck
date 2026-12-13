@@ -1,0 +1,1398 @@
+/* 并行工作区呈现层（parallel-orchestration-console D10）。
+ * 桌面多栏由页面以 --parallel-column-width 提供实际宽度；桌面单栏（.parallel-columns-single）填满可用宽度；窄屏仅临时覆盖几何，不改持久化值。
+ * Navigator 必须作为 .parallel-workspace 与 .parallel-columns 的兄弟节点，置于横滚容器之外。 */
+
+.parallel-workspace {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.parallel-workspace-header {
+  position: relative;
+  z-index: 30;
+  flex: 0 0 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 44px;
+  min-width: 0;
+  padding: 0 10px;
+  overflow: visible;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.parallel-workspace-toolbar {
+  flex-wrap: nowrap;
+}
+
+.parallel-workspace-title {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--fg);
+  font: 600 13px/1 var(--font-ui);
+  white-space: nowrap;
+}
+
+.parallel-workspace-title::after {
+  content: '';
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+}
+
+.parallel-popover-anchor {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.parallel-workspace-add {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  margin-left: auto;
+}
+
+.parallel-workspace-add-trigger.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 44px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: 600 12px/1 var(--font-ui);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+}
+
+.parallel-workspace-add-trigger::before {
+  content: '＋';
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.parallel-workspace-add-trigger:hover:not(:disabled),
+.parallel-workspace-add-trigger[aria-expanded='true'] {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.parallel-workspace-add-trigger:active:not(:disabled) {
+  background: color-mix(in oklch, var(--accent) 15%, var(--bg));
+}
+
+.parallel-workspace-add-trigger:focus-visible,
+.parallel-column-navigator-controls button:focus-visible,
+.parallel-column-new-shell:focus-visible,
+.parallel-column-workbench:focus-visible,
+.parallel-column-more:focus-visible,
+.parallel-column-menu-item:focus-visible,
+.parallel-workspace-add-popover > .btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.parallel-workspace-add-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.parallel-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 90;
+  border: 1px solid color-mix(in oklch, var(--border) 82%, transparent);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: var(--shadow-pop);
+  animation: parallel-popover-enter 140ms ease-out both;
+}
+
+.parallel-workspace-add-popover {
+  right: 0;
+  display: grid;
+  gap: 10px;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  padding: 12px;
+}
+
+.parallel-workspace-add-popover::before {
+  content: '添加栏位';
+  color: var(--fg);
+  font: 600 13px/1.4 var(--font-ui);
+}
+
+.parallel-workspace-add-popover select {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 30px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  font: 12px/1.4 var(--font-ui);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+.parallel-workspace-add-popover select:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.parallel-workspace-add-popover select:focus-visible {
+  border-color: var(--accent);
+  outline: 0;
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.parallel-workspace-add-popover > .btn {
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--on-ink);
+  font: 600 12px/1.4 var(--font-ui);
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+
+.parallel-workspace-add-popover > .btn:hover:not(:disabled) {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+
+.parallel-workspace-add-popover > .btn:active:not(:disabled) {
+  background: color-mix(in oklch, var(--accent) 82%, var(--mix-dark));
+}
+
+.parallel-workspace-add-popover > .btn:disabled,
+.parallel-workspace-add-popover select:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.parallel-workspace-add-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+@keyframes parallel-popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ---------- 常驻导航：紧凑触发器 + 按需显示的全量纵向弹层 ---------- */
+
+.parallel-column-navigator {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+
+.parallel-column-navigator-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  min-width: 0;
+}
+
+.parallel-column-navigator-step,
+.parallel-column-navigator-position,
+.parallel-column-navigator-offscreen-trigger {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+}
+
+.parallel-column-navigator-step {
+  width: 28px;
+  height: 28px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.parallel-column-navigator-position {
+  min-width: 70px;
+  height: 30px;
+  padding: 0 8px;
+}
+
+.parallel-column-navigator-position-label {
+  display: none;
+}
+
+.parallel-column-navigator-position strong {
+  color: var(--fg);
+  font: 600 12px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.parallel-column-navigator-offscreen-trigger {
+  flex-basis: 50px;
+  gap: 4px;
+  width: 50px;
+  height: 28px;
+  margin-left: 2px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.parallel-column-navigator-offscreen-trigger[data-offscreen-count='0'] {
+  visibility: hidden;
+}
+
+.parallel-column-navigator-offscreen-trigger strong {
+  min-width: 16px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: 600 10px/1.4 var(--font-mono);
+  text-align: center;
+}
+
+.parallel-column-navigator-step:hover:not(:disabled),
+.parallel-column-navigator-position:hover,
+.parallel-column-navigator-offscreen-trigger:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.parallel-column-navigator-position[aria-expanded='true'],
+.parallel-column-navigator-offscreen-trigger[aria-expanded='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.parallel-column-navigator-step:active:not(:disabled),
+.parallel-column-navigator-position:active,
+.parallel-column-navigator-offscreen-trigger:active {
+  background: var(--accent-soft);
+}
+
+.parallel-column-navigator-step:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.parallel-column-navigator-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 90;
+  width: 340px;
+  max-width: calc(100vw - 16px);
+  max-height: 360px;
+  padding: 4px;
+  overflow: hidden;
+  border: 1px solid color-mix(in oklch, var(--border) 82%, transparent);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: var(--shadow-pop);
+  animation: parallel-popover-enter 140ms ease-out both;
+}
+
+.parallel-column-navigator-list {
+  display: block;
+  max-height: 352px;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.parallel-column-navigator-item {
+  min-width: 0;
+  min-height: 48px;
+}
+
+.parallel-column-navigator-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 48px;
+  min-height: 48px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+.parallel-column-navigator-button:hover {
+  background: var(--surface-hover);
+}
+
+.parallel-column-navigator-button:active {
+  background: var(--accent-soft);
+}
+
+.parallel-column-navigator-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.parallel-column-navigator-button[aria-current='location'] {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.parallel-column-navigator-button[data-unavailable='true'] {
+  color: var(--muted);
+}
+
+.parallel-column-navigator-index {
+  flex: 0 0 22px;
+  color: var(--muted);
+  font: 500 10px/1.5 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.parallel-column-navigator-identity {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.parallel-column-navigator-task,
+.parallel-column-navigator-project {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parallel-column-navigator-task {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.parallel-column-navigator-project {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.parallel-column-navigator-state {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 46%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.parallel-column-navigator-state .od-agent {
+  gap: 4px;
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parallel-column-navigator-state .od-agent-dot {
+  width: 6px;
+  height: 6px;
+  flex-basis: 6px;
+}
+
+.parallel-column-navigator-attention {
+  flex: 0 0 auto;
+  min-width: 17px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--info-soft);
+  color: var(--accent);
+  font: 600 10px/1.4 var(--font-mono);
+  text-align: center;
+}
+
+.parallel-column-navigator-offscreen,
+.parallel-column-navigator-unavailable {
+  flex: 0 1 auto;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parallel-column-navigator-offscreen {
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.parallel-column-navigator-empty {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 8px 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.parallel-column-navigator-group {
+  padding: 8px 12px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.parallel-column-navigator-active:hover,
+.parallel-column-navigator-entry:hover {
+  background: var(--surface-hover);
+}
+
+.parallel-column-navigator-active {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.parallel-column-navigator-open-label {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.parallel-column-navigator-active:focus-visible,
+.parallel-column-navigator-entry:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.parallel-column-navigator-entry {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: 600 12px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.parallel-column-navigator[data-mode='empty'] {
+  flex: 0 0 auto;
+  height: auto;
+}
+
+/* 空态弹层以入口为锚点：水平居中（独立 translate，不覆盖进入动画的 transform），向上展开于入口之上，
+   避免活动任务较多时超出视口底部。 */
+.parallel-column-navigator[data-mode='empty'] .parallel-column-navigator-popover {
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  max-height: min(360px, var(--parallel-empty-popover-available-height, 360px));
+  translate: -50% 0;
+}
+
+.parallel-column-navigator[data-mode='empty'] .parallel-column-navigator-list {
+  max-height: calc(min(360px, var(--parallel-empty-popover-available-height, 360px)) - 8px);
+}
+
+/* 空态弹层展开时，空态容器不得裁剪向上溢出的弹层。 */
+.parallel-workspace-empty:has(.parallel-column-navigator-popover) {
+  overflow: visible;
+}
+
+/* ---------- 桌面栏位：横滚属于本容器，终端纵向滚动规则不在此覆盖 ---------- */
+
+.parallel-columns {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.parallel-column {
+  position: relative;
+  flex: 0 0 var(--parallel-column-width, 560px);
+  display: flex;
+  flex-direction: column;
+  width: var(--parallel-column-width, 560px);
+  min-width: 560px;
+  max-width: none;
+  min-height: 0;
+  overflow: hidden;
+  border: 0;
+  border-right: 1px solid color-mix(in oklch, var(--border) 68%, transparent);
+  border-radius: 0;
+  background: var(--term-bg);
+}
+
+/* 桌面单栏：不使用保存宽度，填满可用宽度；低于 560 时由 .parallel-columns 横滚兜底。 */
+.parallel-columns.parallel-columns-single > .parallel-column {
+  flex: 1 1 0;
+  width: auto;
+  max-width: none;
+}
+
+.parallel-column.parallel-column-active {
+  box-shadow: inset 2px 0 0 color-mix(in oklch, var(--accent) 48%, transparent);
+}
+
+.parallel-columns > .od-resize-handle.parallel-column-resize-handle {
+  position: relative;
+  flex: 0 0 6px;
+  width: 6px;
+  min-width: 6px;
+  border: 0;
+  background: transparent;
+}
+
+.parallel-columns > .od-resize-handle.parallel-column-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: color-mix(in oklch, var(--border) 72%, transparent);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.parallel-columns > .od-resize-handle.parallel-column-resize-handle:hover,
+.parallel-columns > .od-resize-handle.parallel-column-resize-handle:focus-visible {
+  background: var(--accent-soft);
+  outline: 0;
+}
+
+.parallel-columns > .od-resize-handle.parallel-column-resize-handle:hover::after,
+.parallel-columns > .od-resize-handle.parallel-column-resize-handle:focus-visible::after {
+  width: 2px;
+  background: var(--accent);
+}
+
+/* ---------- 栏头：项目/分支先中间省略，任务名最后才尾部截断 ---------- */
+
+.parallel-column-header {
+  position: relative;
+  z-index: 10;
+  flex: 0 0 52px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 52px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 8px 10px;
+  overflow: visible;
+  border-bottom: 1px solid color-mix(in oklch, var(--border) 72%, transparent);
+  background: var(--bg);
+}
+
+.parallel-column-identity {
+  flex: 0 0 clamp(160px, 32%, 200px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: clamp(160px, 32%, 200px);
+  min-width: 0;
+}
+
+.parallel-column-task-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 18px;
+}
+
+.parallel-column-task-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parallel-column-status {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.parallel-column-status .od-agent {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.parallel-column-attention-count {
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--info-soft);
+  color: var(--accent);
+  font: 600 10px/1.5 var(--font-mono);
+  text-align: center;
+}
+
+.parallel-column-context {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  min-height: 15px;
+  color: var(--muted);
+  font: 10px/15px var(--font-mono);
+}
+
+/* 项目名完整展示：不做中间省略或裁切；不展示分支或 worktree。 */
+.parallel-column-project {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.parallel-column-header-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.parallel-column-header-actions > .parallel-popover-anchor {
+  width: 28px;
+  height: 28px;
+}
+
+.parallel-column-new-shell.btn,
+.parallel-column-more.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 28px;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: 600 16px/1 var(--font-ui);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+}
+
+.parallel-column-new-shell:hover:not(:disabled),
+.parallel-column-more:hover:not(:disabled),
+.parallel-column-more[aria-expanded='true'] {
+  border-color: transparent;
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.parallel-column-new-shell:active:not(:disabled),
+.parallel-column-more:active:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.parallel-column-new-shell:disabled,
+.parallel-column-more:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+/* 工作台按钮：仅 → 图标，与 Shell+ / ⋯ 同尺寸同样式；悬停与聚焦表达意图，任何状态均可点击。 */
+.parallel-column-workbench.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 28px;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: 600 16px/1 var(--font-ui);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+}
+
+.parallel-column-workbench.btn:hover {
+  border-color: transparent;
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.parallel-column-workbench.btn:active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.parallel-column-spinner {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  border: 2px solid color-mix(in oklch, var(--accent) 24%, var(--border));
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: parallel-column-spin 700ms linear infinite;
+}
+
+@keyframes parallel-column-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.parallel-column-more-menu {
+  right: 0;
+  width: 172px;
+  padding: 4px;
+}
+
+.parallel-column-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  font: 12px/1.4 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.parallel-column-menu-item:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.parallel-column-menu-item:active:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.parallel-column-menu-item:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.parallel-column-menu-danger {
+  color: var(--danger);
+}
+
+.parallel-column-menu-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* 既有 .tabstrip-scroll 独立拥有横向溢出；栏头与工作区不代替它滚动。 */
+.parallel-column .parallel-column-terminal-tabs {
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 2px;
+  width: auto;
+  height: 30px;
+  min-width: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+
+.parallel-column .tabstrip-scroll {
+  flex: 1 1 auto;
+  align-items: stretch;
+  gap: 2px;
+  height: 30px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+}
+
+.parallel-column .parallel-column-terminal-tabs .tab {
+  position: relative;
+  flex: 0 0 auto;
+  align-items: center;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font: 500 11.5px/1 var(--font-ui);
+  white-space: nowrap;
+  transition: background-color 120ms ease-out, color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+.parallel-column .parallel-column-terminal-tabs .tab:has(.tab-label) {
+  padding: 0;
+}
+
+.parallel-column .parallel-column-terminal-tabs .tab:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+
+.parallel-column .parallel-column-terminal-tabs .tab-active,
+.parallel-column .parallel-column-terminal-tabs .tab-active:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
+  box-shadow: none;
+}
+
+.parallel-column .parallel-column-terminal-tabs .tab-close {
+  opacity: 0.6;
+}
+
+.parallel-column .parallel-column-terminal-tabs .tab:hover .tab-close,
+.parallel-column .parallel-column-terminal-tabs .tab-close:focus-visible {
+  opacity: 1;
+}
+
+.parallel-column .parallel-column-terminal-tabs .tab-label,
+.parallel-column .parallel-column-terminal-tabs .tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.parallel-column .parallel-column-terminal-tabs .tab-label {
+  max-width: 132px;
+  padding: 0 3px 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parallel-column .parallel-column-terminal-tabs .tab-close {
+  flex: 0 0 24px;
+  width: 24px;
+  border-radius: 0 5px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.parallel-column .parallel-column-terminal-tabs .tab-close:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--fg) 7%, transparent);
+  color: var(--fg);
+}
+
+.parallel-column .parallel-column-terminal-tabs .tab:focus-visible,
+.parallel-column .parallel-column-terminal-tabs .tab-label:focus-visible,
+.parallel-column .parallel-column-terminal-tabs .tab-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.parallel-column .parallel-column-terminal-tabs .tab-close:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+/* ---------- 终端、占位与栏内持久提示 ---------- */
+
+.parallel-column-terminal {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  background: var(--term-bg);
+}
+
+/* 仅真实终端 textarea 在 TerminalView 中打出的属性触发强调；不得改成栏级 :focus-within。 */
+.parallel-column:has(.terminal-host[data-terminal-input-focused]) .parallel-column-terminal {
+  outline-color: var(--accent);
+}
+
+.parallel-column-placeholder {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px 16px;
+  overflow-y: auto;
+  background: var(--term-bg);
+  color: var(--muted);
+  text-align: center;
+}
+
+.parallel-column-placeholder-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.parallel-column-placeholder-description {
+  max-width: 42ch;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.parallel-column-placeholder--missing {
+  box-shadow: inset 0 1px 0 var(--border);
+}
+
+.parallel-column-placeholder--unresolved {
+  box-shadow: inset 0 1px 0 color-mix(in oklch, var(--warn) 48%, var(--border));
+}
+
+.parallel-column-placeholder--inactive {
+  box-shadow: inset 0 1px 0 var(--border);
+}
+
+.parallel-column-notice,
+.parallel-column-takeover {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-bottom: 1px solid color-mix(in oklch, var(--warn) 30%, var(--border));
+  background: var(--warn-soft);
+  color: color-mix(in oklch, var(--warn) 55%, var(--mix-dark));
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.parallel-column-notice-message,
+.parallel-column-takeover-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.parallel-column-notice-dismiss {
+  flex: 0 0 auto;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: 13px/1.4 var(--font-ui);
+  cursor: pointer;
+}
+
+.parallel-column-notice-dismiss:hover {
+  border-color: color-mix(in oklch, var(--warn) 35%, var(--border));
+  background: color-mix(in oklch, var(--warn) 10%, var(--bg));
+}
+
+.parallel-column-takeover {
+  align-items: center;
+  border-bottom-color: color-mix(in oklch, var(--danger) 25%, var(--border));
+  background: var(--danger-soft);
+  color: color-mix(in oklch, var(--danger) 65%, var(--mix-dark));
+}
+
+/* 接管操作只由 ParallelColumn 父层拥有；TerminalView 必须 suppressTakeoverOverlay。 */
+.parallel-column-takeover-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.parallel-workspace-notices {
+  flex: 0 0 auto;
+  padding: 8px 12px 0;
+}
+
+.parallel-workspace-storage-warning {
+  margin: 0;
+  border: 1px solid color-mix(in oklch, var(--warn) 32%, var(--border));
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+  color: color-mix(in oklch, var(--warn) 55%, var(--mix-dark));
+  padding: 8px 10px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.parallel-workspace-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 32px 20px;
+  overflow-y: auto;
+  color: var(--muted);
+  text-align: center;
+}
+
+.parallel-workspace-empty-title {
+  color: var(--fg);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.parallel-workspace-empty-description {
+  max-width: 48ch;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+/* ---------- ≤767px：同一 React 树仅改变几何；非当前栏仍由页面保持挂载 ---------- */
+
+@media (max-width: 767px) {
+  .parallel-workspace-header {
+    flex: 0 0 48px;
+    flex-wrap: nowrap;
+    gap: 6px;
+    height: 48px;
+    padding: 0 8px;
+  }
+
+  .parallel-workspace-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .parallel-workspace-title::after,
+  .parallel-column-navigator-offscreen-trigger {
+    display: none;
+  }
+
+  .parallel-column-navigator {
+    flex: 1 1 auto;
+    height: 44px;
+  }
+
+  .parallel-column-navigator-controls {
+    justify-content: flex-start;
+    width: 100%;
+    height: 44px;
+  }
+
+  .parallel-column-navigator-step {
+    flex-basis: 44px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .parallel-column-navigator-position {
+    flex: 1 1 auto;
+    min-width: 70px;
+    height: 44px;
+  }
+
+  .parallel-column-navigator-popover {
+    top: calc(100% + 4px);
+    width: calc(100vw - 16px);
+    max-width: none;
+    max-height: 60dvh;
+  }
+
+  .parallel-column-navigator[data-mode='empty'] .parallel-column-navigator-popover {
+    top: auto;
+    bottom: calc(100% + 4px);
+    max-height: min(60dvh, var(--parallel-empty-popover-available-height, 60dvh));
+  }
+
+  .parallel-column-navigator[data-mode='empty'] .parallel-column-navigator-list {
+    max-height: calc(min(60dvh, var(--parallel-empty-popover-available-height, 60dvh)) - 8px);
+  }
+
+  .parallel-column-navigator-list {
+    max-height: calc(60dvh - 8px);
+  }
+
+  .parallel-column-navigator-button {
+    min-height: 48px;
+  }
+
+  .parallel-column-navigator-entry {
+    height: 44px;
+  }
+
+  .parallel-workspace-add-trigger.btn {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 6px;
+  }
+
+  .parallel-workspace-add-popover {
+    top: calc(100% + 4px);
+    width: calc(100vw - 16px);
+    max-width: none;
+  }
+
+  .parallel-workspace-add-popover select,
+  .parallel-workspace-add-popover > .btn {
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .parallel-columns {
+    overflow-x: hidden;
+    overscroll-behavior-x: contain;
+  }
+
+  .parallel-column {
+    display: none;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    border-right: 0;
+    border-left: 0;
+  }
+
+  .parallel-column.parallel-column-current {
+    display: flex;
+  }
+
+  .parallel-columns > .od-resize-handle.parallel-column-resize-handle {
+    display: none;
+  }
+
+  .parallel-column-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px 32px;
+    grid-template-rows: 36px 36px;
+    column-gap: 6px;
+    row-gap: 0;
+    flex: 0 0 72px;
+    height: 72px;
+    min-height: 72px;
+    padding: 0 8px;
+  }
+
+  .parallel-column-identity {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: stretch;
+    gap: 0;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .parallel-column-task-name {
+    font-size: 12.5px;
+  }
+
+  .parallel-column-context {
+    min-height: 14px;
+    font-size: 10px;
+    line-height: 14px;
+  }
+
+  .parallel-column .parallel-column-terminal-tabs {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: center;
+    width: 100%;
+    height: 32px;
+  }
+
+  .parallel-column .tabstrip-scroll {
+    height: 32px;
+  }
+
+  .parallel-column .parallel-column-terminal-tabs .tab,
+  .parallel-column .parallel-column-terminal-tabs .tab-label,
+  .parallel-column .parallel-column-terminal-tabs .tab-close {
+    height: 32px;
+    min-height: 32px;
+  }
+
+  .parallel-column .parallel-column-terminal-tabs .tab-close {
+    flex-basis: 32px;
+    width: 32px;
+  }
+
+  .parallel-column-header-actions {
+    display: contents;
+  }
+
+  .parallel-column-header-actions > .parallel-popover-anchor {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: center;
+    justify-self: end;
+    width: 32px;
+    height: 32px;
+  }
+
+  .parallel-column-new-shell.btn,
+  .parallel-column-more.btn {
+    flex-basis: 32px;
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+  }
+
+  .parallel-column-new-shell.btn {
+    grid-column: 3;
+    grid-row: 2;
+    align-self: center;
+    justify-self: end;
+  }
+
+  .parallel-column-workbench.btn {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: center;
+    flex-basis: 44px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .parallel-column-menu-item {
+    min-height: 44px;
+  }
+
+  .parallel-column-notice-dismiss {
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  .parallel-column-takeover {
+    flex-wrap: wrap;
+  }
+
+  .parallel-column-takeover-button {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .parallel-workspace,
+  .parallel-workspace *,
+  .parallel-workspace *::before,
+  .parallel-workspace *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -63,21 +63,23 @@ type projectDTO struct {
 // delta 字段表）。notice 为 NoticeItem[] 原样透传（无 notice 时省略）；agentStatus 水合失败省略；
 // mode 为必有字段（add-local-path-task-mode D7），非法 kind/mode 组装 fail-closed 报错。
 // permission_mode 为必有字段（task-permission-mode D7）：空值输出 ask、未知持久化值
-// fail-closed 报错。
+// fail-closed 报错。runtime_instance_id 为当前存活 runtime 的实例令牌（无 runtime 省略），
+// 仅供前端同任务等值比较（projects-stream / parallel-orchestration-console D0）。
 type projectTaskSummaryDTO struct {
-	ID             string          `json:"id"`
-	Name           string          `json:"name"`
-	Status         string          `json:"status"`
-	InitStatus     string          `json:"init_status"`
-	Branch         string          `json:"branch"`
-	Mode           string          `json:"mode"`
-	PermissionMode string          `json:"permission_mode"`
-	WorktreePath   string          `json:"worktree_path"`
-	LastError      string          `json:"last_error,omitempty"`
-	Notice         json.RawMessage `json:"notice,omitempty"`
-	UpdatedAt      int64           `json:"updated_at"`
-	AgentStatus    string          `json:"agentStatus,omitempty"`
-	AttentionCount int             `json:"attention_count"`
+	ID                string          `json:"id"`
+	Name              string          `json:"name"`
+	Status            string          `json:"status"`
+	InitStatus        string          `json:"init_status"`
+	Branch            string          `json:"branch"`
+	Mode              string          `json:"mode"`
+	PermissionMode    string          `json:"permission_mode"`
+	WorktreePath      string          `json:"worktree_path"`
+	LastError         string          `json:"last_error,omitempty"`
+	Notice            json.RawMessage `json:"notice,omitempty"`
+	UpdatedAt         int64           `json:"updated_at"`
+	AgentStatus       string          `json:"agentStatus,omitempty"`
+	AttentionCount    int             `json:"attention_count"`
+	RuntimeInstanceID string          `json:"runtime_instance_id,omitempty"`
 }
 
 // projectDetailDTO 项目详情 DTO（design.md §21）。
@@ -166,6 +168,7 @@ func (s *Server) toProjectTaskSummaryDTOs(projectKind string, summaries []applic
 			Branch: sm.Branch, Mode: sm.Mode, PermissionMode: permissionMode, WorktreePath: sm.WorktreePath,
 			LastError: sm.LastError,
 			UpdatedAt: sm.UpdatedAt, AttentionCount: sm.AttentionCount,
+			RuntimeInstanceID: sm.RuntimeInstanceID,
 		}
 		if sm.Notice != "" {
 			dto.Notice = json.RawMessage(sm.Notice)

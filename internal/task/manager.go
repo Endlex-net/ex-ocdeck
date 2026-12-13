@@ -44,6 +44,9 @@ type TaskStore interface {
 	ArchiveTask(ctx context.Context, id string) (application.TransitionResult, error)
 	RestoreTask(ctx context.Context, id string) (application.TransitionResult, error)
 	DeleteTask(ctx context.Context, id string) (application.DeleteResult, error)
+	// ReserveShellNumber 原子预留任务 shell 序号（parallel-orchestration-console design D0）：
+	// 返回 max(持久 next, minNext) 并持久化 n+1；不推进 tasks.updated_at、不发业务事件。
+	ReserveShellNumber(ctx context.Context, taskID string, minNext int) (int, error)
 	// 生命周期配置（design.md §2.1）
 	GetLifecycleConfig(ctx context.Context, projectID string) (LifecycleConfigRow, error)
 	UpsertLifecycleConfig(ctx context.Context, projectID, inheritPatterns, initScript, preDeleteScript string) error

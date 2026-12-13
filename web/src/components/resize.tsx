@@ -101,6 +101,8 @@ interface ResizeHandleProps {
   onCommit: (next: number) => void;
   /** 拖拽中变 false 一律按 cancelled 结束（布局失效统一出口）。 */
   enabled?: boolean;
+  /** 事务取消（pointercancel / 意外 lostpointercapture / 失效 / 卸载）后调用一次，位于 onDrag 恢复起始值之后；不提交。 */
+  onCancel?: () => void;
   className?: string;
   style?: CSSProperties;
 }
@@ -125,13 +127,16 @@ export function ResizeHandle({
   onDrag,
   onCommit,
   enabled = true,
+  onCancel,
   className,
   style,
 }: ResizeHandleProps) {
   const dragRef = useRef<DragTx | null>(null);
   const onDragRef = useRef(onDrag);
+  const onCancelRef = useRef(onCancel);
   useLayoutEffect(() => {
     onDragRef.current = onDrag;
+    onCancelRef.current = onCancel;
   });
 
   const clampToRange = useCallback((v: number) => Math.min(max, Math.max(min, v)), [min, max]);
@@ -150,6 +155,7 @@ export function ResizeHandle({
     if (!tx) return;
     dragRef.current = null;
     onDragRef.current(tx.startValue);
+    onCancelRef.current?.();
     releaseTx(tx);
   }, []);
 

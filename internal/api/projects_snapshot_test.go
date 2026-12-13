@@ -22,7 +22,7 @@ func newProjectsSnapshotFixture() (*projectSummaryBackend, *fakeProjectStore) {
 		summaries: []application.ProjectTaskSummary{
 			{TaskID: "t1", Name: "taskA", ProjectID: "p1", Status: application.StatusActive,
 				InitStatus: application.InitStatusNone, Branch: "b1", Mode: "worktree", WorktreePath: "/wt1",
-				UpdatedAt: 100, AttentionCount: 2, Notice: `{"items":["n"]}`},
+				UpdatedAt: 100, AttentionCount: 2, Notice: `{"items":["n"]}`, RuntimeInstanceID: "inst-t1"},
 			{TaskID: "t2", Name: "taskB", ProjectID: "p1", Status: application.StatusSuspended,
 				InitStatus: application.InitStatusSucceeded, Branch: "b2", Mode: "worktree", WorktreePath: "/wt2",
 				LastError: "boom", UpdatedAt: 200},
@@ -56,7 +56,7 @@ func TestBuildProjectsSnapshot_AssemblesProjectsCountsSummariesAgentStatus(t *te
 			TaskSummaries: []projectTaskSummaryDTO{
 				{ID: "t1", Name: "taskA", Status: application.StatusActive, InitStatus: application.InitStatusNone,
 					Branch: "b1", Mode: "worktree", PermissionMode: "ask", WorktreePath: "/wt1", Notice: json.RawMessage(`{"items":["n"]}`),
-					UpdatedAt: 100, AgentStatus: "busy", AttentionCount: 2},
+					UpdatedAt: 100, AgentStatus: "busy", AttentionCount: 2, RuntimeInstanceID: "inst-t1"},
 				{ID: "t2", Name: "taskB", Status: application.StatusSuspended, InitStatus: application.InitStatusSucceeded,
 					Branch: "b2", Mode: "worktree", PermissionMode: "ask", WorktreePath: "/wt2", LastError: "boom", UpdatedAt: 200},
 			},
@@ -74,6 +74,26 @@ func TestBuildProjectsSnapshot_AssemblesProjectsCountsSummariesAgentStatus(t *te
 	// 组装读内存快照，MUST NOT 实时探测。
 	if calls := tb.agentStatusCallCount(); calls != 0 {
 		t.Errorf("AgentStatus realtime probe called %d times, want 0", calls)
+	}
+}
+
+// TestBuildProjectsSnapshot_RuntimeInstanceIDOmitempty 验证 runtime_instance_id 仅在存活 runtime
+// 存在时出现：t1 透出实例令牌，t2 无 runtime 时键缺省（omitempty，不输出空串）。
+func TestBuildProjectsSnapshot_RuntimeInstanceIDOmitempty(t *testing.T) {
+	tb, projs := newProjectsSnapshotFixture()
+	s := newAPITestServer(t, tb)
+	s.projs = projs
+
+	out, err := s.buildProjectsSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("buildProjectsSnapshot: %v", err)
+	}
+	b, _ := json.Marshal(out)
+	if got := strings.Count(string(b), `"runtime_instance_id":"inst-t1"`); got != 1 {
+		t.Errorf("runtime_instance_id count = %d, want 1 (t1 only): %s", got, b)
+	}
+	if got := strings.Count(string(b), "runtime_instance_id"); got != 1 {
+		t.Errorf("runtime_instance_id key count = %d, want 1 (t2 omitted): %s", got, b)
 	}
 }
 

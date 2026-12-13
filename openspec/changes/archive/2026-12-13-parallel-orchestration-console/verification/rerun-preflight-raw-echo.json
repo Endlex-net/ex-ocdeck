@@ -1,0 +1,170 @@
+{
+  "harness": "raw-echo-probe",
+  "method": "foreground cat under background fixture.mjs; marker one byte per binary frame; Enter 0x0d; contiguity after ANSI/CSI/OSC strip",
+  "markersPerShell": 5,
+  "markersOk": 20,
+  "markersTotal": 20,
+  "shells": [
+    {
+      "shell": "p2-alpha",
+      "terminalId": "ocdeck-36a74a26a68db9abcf6d2b8b00cfc6e5-shell-3",
+      "authFramesSeen": true,
+      "generatorLinesPerSecEstimate": 99.5,
+      "markersOk": 5,
+      "markersTotal": 5,
+      "results": [
+        {
+          "marker": "94e9f9ec-b8e2-444f-a06e-d19551c39568",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 119
+        },
+        {
+          "marker": "7972e8d2-59dc-4d99-adc0-5c307ede0d4e",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 121
+        },
+        {
+          "marker": "d10cb943-8e81-4c5f-ba4e-7759cb76ee73",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 119
+        },
+        {
+          "marker": "5eec934d-a13c-4cc1-9c58-be2e13bc75bd",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 123
+        },
+        {
+          "marker": "92388592-ef16-4e5d-80ab-42f1d12fe488",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 118
+        }
+      ]
+    },
+    {
+      "shell": "p2-beta",
+      "terminalId": "ocdeck-3e569b7bc5eb548e3ef508391210dd35-shell-3",
+      "authFramesSeen": true,
+      "generatorLinesPerSecEstimate": 100.2,
+      "markersOk": 5,
+      "markersTotal": 5,
+      "results": [
+        {
+          "marker": "411b2609-9fb4-484f-916c-08e48f040008",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 124
+        },
+        {
+          "marker": "4698c5c5-a97f-4931-8e68-63ec6fb7ebfd",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 123
+        },
+        {
+          "marker": "fad47af6-a1b3-4ede-9d04-b1afba9bf853",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 125
+        },
+        {
+          "marker": "9ad25998-89a6-4df3-a821-f02f0cdad9da",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 123
+        },
+        {
+          "marker": "0fd44ae7-524c-42d7-b0d8-c83ee746a495",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 125
+        }
+      ]
+    },
+    {
+      "shell": "p2-gamma",
+      "terminalId": "ocdeck-840f17dbeb98c4ef9402007c3c409d4f-shell-3",
+      "authFramesSeen": true,
+      "generatorLinesPerSecEstimate": 99.5,
+      "markersOk": 5,
+      "markersTotal": 5,
+      "results": [
+        {
+          "marker": "f42b3762-f8eb-47db-abb9-14267b335840",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 117
+        },
+        {
+          "marker": "ab363d93-7c95-4874-885a-664dee2adedc",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 120
+        },
+        {
+          "marker": "df3739b4-497f-420c-82b6-3c04d9f5599e",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 121
+        },
+        {
+          "marker": "4ad0fcaa-09f4-4f2b-b7da-6c397d9338ac",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 121
+        },
+        {
+          "marker": "c6afb98f-1bd6-4de6-9c1f-0920f39a15c7",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 125
+        }
+      ]
+    },
+    {
+      "shell": "p2-delta",
+      "terminalId": "ocdeck-a16447c92954a32ce9e7094b52318c09-shell-3",
+      "authFramesSeen": true,
+      "generatorLinesPerSecEstimate": 100.2,
+      "markersOk": 5,
+      "markersTotal": 5,
+      "results": [
+        {
+          "marker": "7106c223-7028-4fe2-87b9-42e4eb62eb2c",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 125
+        },
+        {
+          "marker": "b2be4d16-4e23-431e-854f-12811472e92c",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 121
+        },
+        {
+          "marker": "c9dc05f6-83fa-41b4-957c-4b2b70fe1977",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 125
+        },
+        {
+          "marker": "5aec6c77-9e9b-4f8f-85ff-6d7608c9a82f",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 124
+        },
+        {
+          "marker": "6ba95ebe-fcb5-4cae-a487-5d9cf3121506",
+          "contiguousRaw": true,
+          "contiguousAfterAnsiStrip": true,
+          "framesAfterEnter": 124
+        }
+      ]
+    }
+  ],
+  "pass": true
+}

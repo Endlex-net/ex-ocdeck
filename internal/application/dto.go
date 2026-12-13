@@ -169,20 +169,22 @@ type Attention struct {
 // GET /projects tasks 摘要）。Mode 为任务级运行模式（add-local-path-task-mode D7：
 // worktree | local-path），API 组装按 kind 校验组合，非法 fail-closed。
 // PermissionMode 为任务级权限模式（task-permission-mode D7），API 组装校验三值域，非法 fail-closed。
+// RuntimeInstanceID 为当前存活 runtime 的实例令牌（空串 = 无 runtime），仅做同任务等值比较。
 type ProjectTaskSummary struct {
-	TaskID         string
-	Name           string
-	ProjectID      string
-	Status         string
-	InitStatus     string
-	Branch         string
-	Mode           string
-	PermissionMode string
-	WorktreePath   string
-	LastError      string
-	Notice         string
-	UpdatedAt      int64
-	AttentionCount int
+	TaskID            string
+	Name              string
+	ProjectID         string
+	Status            string
+	InitStatus        string
+	Branch            string
+	Mode              string
+	PermissionMode    string
+	WorktreePath      string
+	LastError         string
+	Notice            string
+	UpdatedAt         int64
+	AttentionCount    int
+	RuntimeInstanceID string
 }
 
 // GitFileDTO 单文件状态（design.md §21 git/status，与 internal/api/git.go gitFileDTO 字段一致）。

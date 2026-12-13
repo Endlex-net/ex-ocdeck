@@ -101,6 +101,9 @@ type mockStore struct {
 	permissionModeAtStart map[string]string
 	setPermModeAtStartErr error
 	backfillPermModeErr   error
+	// shellNext 镜像 task_shell_counters.next_seq（taskID → 下一待发放 shell 序号）；
+	// 任务删除级联清除。
+	shellNext map[string]int
 }
 
 type statusCall struct {
@@ -746,7 +749,30 @@ func (s *mockStore) DeleteTask(ctx context.Context, id string) (application.Dele
 	from := s.tasks[id].Status
 	delete(s.tasks, id)
 	delete(s.sessions, id)
+	delete(s.shellNext, id)
 	return application.DeleteResult{Affected: 1, From: ocdecktask.Status(from)}, nil
+}
+
+// ReserveShellNumber 镜像 store.Queries.ReserveShellNumber：任务行不存在 → 错误（FK 语义）；
+// minNext<1 → 错误；无计数行从 minNext 起始；返回 max(持久 next, minNext) 并持久化 n+1。
+func (s *mockStore) ReserveShellNumber(ctx context.Context, taskID string, minNext int) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if minNext < 1 {
+		return 0, fmt.Errorf("reserve shell number: minNext %d < 1", minNext)
+	}
+	if _, ok := s.tasks[taskID]; !ok {
+		return 0, fmt.Errorf("reserve shell number: task %s not found", taskID)
+	}
+	if s.shellNext == nil {
+		s.shellNext = map[string]int{}
+	}
+	n := minNext
+	if next, ok := s.shellNext[taskID]; ok && next > n {
+		n = next
+	}
+	s.shellNext[taskID] = n + 1
+	return n, nil
 }
 
 // deleteTaskCountVal 返回 DeleteTask 调用次数（测试经 accessor 读取，避免直接读字段与并发写竞态）。

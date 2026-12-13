@@ -91,6 +91,10 @@ func TestProjectsStream_FirstFrameBareArraySnapshot(t *testing.T) {
 	if !strings.Contains(snap.data, `"attention_count":2`) {
 		t.Errorf("snapshot attention_count missing: %s", snap.data)
 	}
+	// runtime_instance_id 与 agentStatus 同为摘要可选字段：仅 t1 有存活 runtime 时出现一次。
+	if !strings.Contains(snap.data, `"runtime_instance_id":"inst-t1"`) || strings.Count(snap.data, "runtime_instance_id") != 1 {
+		t.Errorf("snapshot runtime_instance_id omitempty wrong: %s", snap.data)
+	}
 	if !strings.Contains(snap.data, `"tasks":[]`) {
 		t.Errorf("task-less project summaries should be [] not null: %s", snap.data)
 	}

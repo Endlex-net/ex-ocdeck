@@ -992,6 +992,8 @@ func (m *Manager) ListProjectTaskSummaries(ctx context.Context) ([]ProjectTaskSu
 			InitStatus: t.InitStatus, Branch: t.Branch, Mode: t.Mode, WorktreePath: t.WorktreePath,
 			PermissionMode: t.PermissionMode,
 			UpdatedAt:      t.UpdatedAt,
+			// 内存态读取：无 runtime 为空串（不读 tombstone）。
+			RuntimeInstanceID: m.RuntimeInstanceID(t.ID),
 		}
 		if t.LastError.Valid {
 			summary.LastError = t.LastError.String

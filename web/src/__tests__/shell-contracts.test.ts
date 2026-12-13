@@ -99,6 +99,16 @@ describe('路由解析与重定向', () => {
     });
   });
 
+  it('#/task/:id?from=parallel → from=parallel', () => {
+    expect(resolveRoute('/task/abc?from=parallel')).toEqual({
+      kind: 'page',
+      page: 'task',
+      taskID: 'abc',
+      from: 'parallel',
+      fragment: undefined,
+    });
+  });
+
   it('#/task/:id?from=active → from=home（legacy 别名映射）', () => {
     expect(resolveRoute('/task/abc?from=active')).toEqual({
       kind: 'page',
@@ -151,6 +161,10 @@ describe('?from 归一映射', () => {
     expect(normalizeFrom('projects')).toBe('projects');
   });
 
+  it('parallel 原样保留', () => {
+    expect(normalizeFrom('parallel')).toBe('parallel');
+  });
+
   it('active 映射到 home（legacy 别名）', () => {
     expect(normalizeFrom('active')).toBe('home');
   });
@@ -185,6 +199,11 @@ describe('?from 归一映射', () => {
 
   it('resolveBackHref projects 无 projectID → #/', () => {
     expect(resolveBackHref('projects')).toBe('/');
+  });
+
+  it('resolveBackHref parallel → #/parallel（忽略 projectID）', () => {
+    expect(resolveBackHref('parallel')).toBe('/parallel');
+    expect(resolveBackHref('parallel', 'abc')).toBe('/parallel');
   });
 });
 
@@ -846,6 +865,60 @@ describe('共享 store 401 终止与懒重建（UNAUTHORIZED_EVENT → reset →
     expect(h2).toBe(h1);
     expect(a.counts.streams).toBe(1);
     expect(a.counts.loads).toBe(1);
+  });
+});
+
+describe('共享 store 来源栅栏回归（parallel-workspace D2 §1-4）', () => {
+  const p = (id: string): Project => ({
+    id,
+    name: id,
+    path: '/p/' + id,
+    kind: 'repo',
+    default_branch: 'main',
+    created_at: 0,
+    task_count: 0,
+    tasks_by_status: {},
+    tasks: [],
+  });
+  const flush = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
+  it('SSE 数据帧使启动较早的 REST 回包失效，且不推进 error', async () => {
+    let resolveLoad!: (v: Project[]) => void;
+    let handlers!: StreamHandlers;
+    const handle = createStore({
+      loader: () => new Promise<Project[]>((r) => (resolveLoad = r)),
+      streamFactory: (h) => {
+        handlers = h;
+        return { close: () => {} };
+      },
+    });
+    handlers.onData([p('live')]);
+    resolveLoad([p('stale')]);
+    await flush();
+    expect(handle.getSnapshot().projects.map((x) => x.id)).toEqual(['live']);
+    expect(handle.getSnapshot().error).toBe('');
+    handle.store.dispose();
+  });
+
+  it('接受 REST 时旧流先关闭、旧回调失效，之后仅保留一个订阅', async () => {
+    const subs: Array<{ handlers: StreamHandlers; close: ReturnType<typeof vi.fn> }> = [];
+    const handle = createStore({
+      loader: async () => [p('r')],
+      streamFactory: (h) => {
+        const close = vi.fn();
+        subs.push({ handlers: h, close });
+        return { close };
+      },
+    });
+    await flush();
+    expect(subs).toHaveLength(2);
+    expect(subs[0].close).toHaveBeenCalledTimes(1);
+    expect(subs[1].close).not.toHaveBeenCalled();
+    subs[0].handlers.onData([p('old')]);
+    expect(handle.getSnapshot().projects.map((x) => x.id)).toEqual(['r']);
+    handle.store.dispose();
   });
 });
 

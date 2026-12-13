@@ -12,6 +12,7 @@ import { AppShell } from './components/AppShell';
 import { CommandPalette } from './components/CommandPalette';
 import { DEFAULT_PALETTE_CONFIG, type PaletteConfigLoadState } from './components/PaletteConfigPanel';
 import { CommandCenterPage } from './pages/CommandCenterPage';
+import { ParallelWorkspacePage } from './pages/ParallelWorkspacePage';
 import { ProjectsManagePage } from './pages/ProjectsManagePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TaskWorkbenchPage } from './pages/TaskWorkbenchPage';
@@ -212,6 +213,9 @@ export function App() {
   } else if (res.page === 'projects') {
     // 项目管理 master-detail（P3）：#/projects#<id> 深链选中。
     page = <ProjectsManagePage />;
+  } else if (res.page === 'parallel') {
+    // 并行工作区：全局单实例，不设置任务式 remount key（design D10）。
+    page = <ParallelWorkspacePage />;
   } else if (res.page === 'task' && res.taskID) {
     // 工作台：?from 归一（active→home、projects→projects、未知→home），key={taskID} 重挂载（D8）。
     page = <TaskWorkbenchPage key={res.taskID} taskID={res.taskID} from={res.from ?? 'home'} workbenchFullscreenHotkey={paletteConfig.workbenchFullscreenHotkey} />;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-/** 轻量 hash 路由：#/ → 指挥中心，#/projects、#/configs、#/task/:id。
+/** 轻量 hash 路由：#/ → 指挥中心，#/parallel → 并行工作区，#/projects、#/configs、#/task/:id。
  *  hash 路由对静态托管零要求（无需 SPA fallback）。 */
 export function useHashRoute(): string {
   const [route, setRoute] = useState(() => location.hash.slice(1) || '/');
@@ -46,10 +46,20 @@ export function navigate(path: string, replace = false, env: NavigateEnv = defau
 }
 
 /** 设置页子标签。 */
-export type ConfigsTab = 'appearance' | 'env' | 'opencode' | 'ai' | 'notifications' | 'palette' | 'tools' | 'branch-prefix';
+export type ConfigsTab =
+  | 'appearance'
+  | 'menu'
+  | 'env'
+  | 'opencode'
+  | 'ai'
+  | 'notifications'
+  | 'palette'
+  | 'tools'
+  | 'branch-prefix';
 
 const CONFIGS_TABS: ReadonlySet<string> = new Set([
   'appearance',
+  'menu',
   'env',
   'opencode',
   'ai',
@@ -64,30 +74,33 @@ export function isConfigsTab(v: unknown): v is ConfigsTab {
 }
 
 /** 工作台 ?from 来源感知（design.md D3 归一映射）。 */
-export type FromSource = 'home' | 'projects';
+export type FromSource = 'home' | 'projects' | 'parallel';
 
 /** 将原始 ?from 值归一为 FromSource：active → home（legacy 别名），未知/缺省 → home。
  *  纯函数，无副作用，可独立测试。 */
 export function normalizeFrom(raw: string | null | undefined): FromSource {
   if (raw === 'projects') return 'projects';
+  if (raw === 'parallel') return 'parallel';
   // active 是 legacy 别名映射到 home（旧 #/task/:id?from=active 链接不断，design.md D3）
   return 'home';
 }
 
 /** 根据归一后的 from 与 projectID 解析返回链接（design.md D3 统一函数）。
- *  home → #/，projects → #/projects#<projectID>。 */
+ *  home → #/，projects → #/projects#<projectID>，parallel → #/parallel。 */
 export function resolveBackHref(from: FromSource, projectID?: string): string {
+  if (from === 'parallel') return '/parallel';
   if (from === 'projects' && projectID) return `/projects#${projectID}`;
   return '/';
 }
 
 /** 路由解析结果：区分主页面与重定向动作（纯函数，路由层不做副作用）。 */
 export type RouteResolution =
-  | { kind: 'page'; page: 'home' | 'projects' | 'configs' | 'task'; taskID?: string; from?: FromSource; fragment?: string }
+  | { kind: 'page'; page: 'home' | 'projects' | 'parallel' | 'configs' | 'task'; taskID?: string; from?: FromSource; fragment?: string }
   | { kind: 'redirect'; target: string };
 
 /** 解析 hash 路由（含 ?query 与 #fragment，design.md D3 路由收敛+重定向+?from 归一）。
  *  - #/ → 指挥中心（home）
+ *  - #/parallel → 并行工作区（parallel）
  *  - #/projects（可选 #<projectID> 深链选中）
  *  - #/configs（可选 #<tab> 深链子标签，未知 tab 回退 appearance）
  *  - #/task/:id（保留 ?from 归一映射）
@@ -112,6 +125,7 @@ export function resolveRoute(hash: string): RouteResolution {
   // 收敛后的主页面。
   if (path === '/' || path === '') return { kind: 'page', page: 'home', fragment };
   if (path === '/projects') return { kind: 'page', page: 'projects', fragment };
+  if (path === '/parallel') return { kind: 'page', page: 'parallel', fragment };
   if (path === '/configs') {
     // 未知 tab 回退 appearance（不选中即外观）
     const tab = fragment && isConfigsTab(fragment) ? (fragment as ConfigsTab) : 'appearance';

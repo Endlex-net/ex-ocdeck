@@ -191,6 +191,11 @@ func (a *StoreAdapter) DeleteTask(ctx context.Context, id string) (application.D
 	return a.db.DeleteTask(ctx, id)
 }
 
+// ReserveShellNumber 委托 store 窄接口原子预留 shell 序号（design.md D0）。
+func (a *StoreAdapter) ReserveShellNumber(ctx context.Context, taskID string, minNext int) (int, error) {
+	return a.db.ReserveShellNumber(ctx, taskID, minNext)
+}
+
 // --- 生命周期配置（design.md §2.1） ---
 
 func (a *StoreAdapter) GetLifecycleConfig(ctx context.Context, projectID string) (LifecycleConfigRow, error) {

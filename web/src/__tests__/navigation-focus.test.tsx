@@ -304,6 +304,46 @@ describe('导航焦点请求生产点（点击 → 发布信号，导航照常�
   });
 });
 
+function backButton(container: HTMLElement, label: string) {
+  return [...container.querySelectorAll<HTMLButtonElement>('.page-header button')].find(
+    (b) => b.textContent === label,
+  );
+}
+
+describe('工作台来源返回入口', () => {
+  it('from=parallel 显示「← 并行工作区」，点击导航到 #/parallel', async () => {
+    window.location.hash = '#/task/t1';
+    const { container, unmount } = mount(
+      <TaskWorkbenchPage taskID="t1" from="parallel" workbenchFullscreenHotkey="mod+shift+f" />,
+    );
+    act(() => taskSub!.onData(makeTask({})));
+    await flushUI();
+    const back = backButton(container, '← 并行工作区');
+    expect(back).not.toBeUndefined();
+    await act(async () => {
+      back!.click();
+    });
+    expect(window.location.hash).toBe('#/parallel');
+    unmount();
+  });
+
+  it('from=home / projects 分别保留「← 指挥中心」「← 任务列表」', async () => {
+    const home = mount(<TaskWorkbenchPage taskID="t1" from="home" workbenchFullscreenHotkey="mod+shift+f" />);
+    act(() => taskSub!.onData(makeTask({})));
+    await flushUI();
+    expect(backButton(home.container, '← 指挥中心')).not.toBeUndefined();
+    home.unmount();
+
+    const projects = mount(
+      <TaskWorkbenchPage taskID="t1" from="projects" workbenchFullscreenHotkey="mod+shift+f" />,
+    );
+    act(() => taskSub!.onData(makeTask({})));
+    await flushUI();
+    expect(backButton(projects.container, '← 任务列表')).not.toBeUndefined();
+    projects.unmount();
+  });
+});
+
 describe('工作台标签激活（只激活不消费）', () => {
   it('已驻留 TUI 时收到匹配请求 → 保持 TUI（不抖动）', () => {
     const { container, unmount } = mount(<TaskWorkbenchPage taskID="t1" workbenchFullscreenHotkey="mod+shift+f" />);
