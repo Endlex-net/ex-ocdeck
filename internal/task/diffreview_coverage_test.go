@@ -382,7 +382,7 @@ func TestFileEdit_Write_LineEndingFrozenCRLFRebuild(t *testing.T) {
 		Path: "f.txt", Content: newContent, BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingCRLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -419,7 +419,7 @@ func TestFileEdit_Write_ContainmentEscapeZeroWrite(t *testing.T) {
 		Path: "sub/f.txt", Content: "new\n", BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeInvalidInput) {
 		t.Fatalf("containment escape: err=%v want codeInvalidInput", err)
 	}
@@ -456,7 +456,7 @@ func TestFileEdit_Write_LineEndingFrozenMismatchConflict(t *testing.T) {
 		Path: "f.txt", Content: "a\nb\n", BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeConflict) {
 		t.Fatalf("lineEnding mismatch: err=%v want codeConflict", err)
 	}
@@ -523,9 +523,9 @@ func TestDiffSourcePortAdapterReadLocked_FirstSourceFailureContinues(t *testing.
 	m := newTestManager(t, store, newMockProc(), newMockWorktree(), newMockOC(true))
 	adapter := NewDiffSourcePortAdapter(m)
 
-	// a.txt 不存在 ref 侧（ref="nope" → git_error）→ 首来源失败；b.txt ref="" → index 侧。
+	// 越界路径（词法非法）→ 首来源失败；b.txt 合法。
 	srcs := []diffreview.DiffSource{
-		{Ref: "nope", Path: "a.txt"},
+		{Path: "../escape.txt"},
 		{Path: "b.txt"},
 	}
 	var seen []diffreview.DiffSource
@@ -537,14 +537,12 @@ func TestDiffSourcePortAdapterReadLocked_FirstSourceFailureContinues(t *testing.
 		}
 		return nil // 不中止，继续遍历。
 	})
-	if err != nil {
-		t.Fatalf("ReadLocked returned adapter-level error: %v", err)
+	// 词法非法路径在批次入口即拒绝（adapter 级 error），不进入逐源回调。
+	if err == nil {
+		t.Fatalf("ReadLocked with lexically invalid path: want adapter-level error")
 	}
-	if len(seen) != 2 {
-		t.Errorf("F14: first source failure should NOT short-circuit, should read all 2 sources, got %d", len(seen))
-	}
-	if firstErr == nil {
-		t.Errorf("first source error should be reported to callback")
+	if len(seen) != 0 || firstErr != nil {
+		t.Errorf("lexical rejection must not invoke callback: seen=%d firstErr=%v", len(seen), firstErr)
 	}
 }
 

@@ -519,12 +519,12 @@ func TestP1_GitOps_LockMutexWithLifecycle(t *testing.T) {
 	defer unlock()
 
 	// GitStatus 持同一任务锁 → MUST 返回 409 conflict。
-	_, err = m.GitStatus(context.Background(), "t1")
+	_, err = m.GitStatus(context.Background(), "t1", application.ReviewScopeWorking)
 	if err == nil || OpErrorCode(err) != codeConflict {
 		t.Errorf("GitStatus with held lock MUST return conflict; got %v", err)
 	}
 	// codemirror-git-diff：path 为词法必填（阶段①），用合法单文件 path 才能测到锁冲突。
-	_, err = m.GitDiff(context.Background(), "t1", "", "a.txt", false)
+	_, err = m.GitDiff(context.Background(), "t1", application.ReviewScopeWorking, "a.txt")
 	if err == nil || OpErrorCode(err) != codeConflict {
 		t.Errorf("GitDiff with held lock MUST return conflict; got %v", err)
 	}
@@ -544,11 +544,11 @@ func TestP1_GitOps_NotFoundSemantics(t *testing.T) {
 	store := newMockStore()
 	m := newTestManager(t, store, newMockProc(), newMockWorktree(), newMockOC(true))
 
-	if _, err := m.GitStatus(context.Background(), "nope"); err == nil || OpErrorCode(err) != codeNotFound {
+	if _, err := m.GitStatus(context.Background(), "nope", application.ReviewScopeWorking); err == nil || OpErrorCode(err) != codeNotFound {
 		t.Errorf("GitStatus not_found; got %v", err)
 	}
 	// codemirror-git-diff：path 为词法必填（阶段①），用合法单文件 path 才能测到 not_found。
-	if _, err := m.GitDiff(context.Background(), "nope", "", "a.txt", false); err == nil || OpErrorCode(err) != codeNotFound {
+	if _, err := m.GitDiff(context.Background(), "nope", application.ReviewScopeWorking, "a.txt"); err == nil || OpErrorCode(err) != codeNotFound {
 		t.Errorf("GitDiff not_found; got %v", err)
 	}
 	if err := m.GitCommit(context.Background(), "nope", "msg", nil); err == nil || OpErrorCode(err) != codeNotFound {

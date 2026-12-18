@@ -11,9 +11,9 @@ import (
 // TestPayloadFixedHeaderAndAnnotationSection 验证核心区逐字拼接（fixedHeader/批注节；无相关 diff 段）。
 func TestPayloadFixedHeaderAndAnnotationSection(t *testing.T) {
 	anns := []DiffAnnotationRecord{
-		{ID: "a1", Path: "foo.go", Side: "new", Ref: "", Untracked: false, StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: "hello\n", Comment: "fix this", CreatedAt: 100},
+		{ID: "a1", Path: "foo.go", Side: "new", StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: "hello\n", Comment: "fix this", CreatedAt: 100},
 	}
-	result, err := assemblePayloadFromAnnotations(anns, "")
+	result, err := assemblePayloadFromAnnotations(anns, "", SubmissionKindReview, "")
 	if err != nil {
 		t.Fatalf("assemblePayload: %v", err)
 	}
@@ -25,8 +25,8 @@ func TestPayloadFixedHeaderAndAnnotationSection(t *testing.T) {
 	if !strings.Contains(result.Payload, "## 批注") {
 		t.Errorf("payload missing annotation section header")
 	}
-	// 批注块标题格式（行号高效格式）：### 批注 1 — "foo.go":1 (new，来源 index)
-	if !strings.Contains(result.Payload, `### 批注 1 — "foo.go":1 (new，来源 index)`) {
+	// 批注块标题格式（行号高效格式）：### 批注 1 — "foo.go":1 (new)
+	if !strings.Contains(result.Payload, `### 批注 1 — "foo.go":1 (new)`) {
 		t.Errorf("payload missing annotation block header\ngot: %s", result.Payload)
 	}
 	// MUST NOT 出现相关 diff 段（用户决策：不附加 Context 内容）。
@@ -44,20 +44,20 @@ func TestPayloadFixedHeaderAndAnnotationSection(t *testing.T) {
 func TestPayloadLineRangeFormat(t *testing.T) {
 	anns := []DiffAnnotationRecord{
 		{ID: "a1", Path: "internal/task/diffreview_coverage_test.go", Side: "new", StartLine: 840, EndLine: 845, SnapshotStartLine: 837, SnapshotLineCount: 9, Snapshot: "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9", Comment: "c1", CreatedAt: 1},
-		{ID: "a2", Path: "f.go", Side: "old", Ref: "HEAD", StartLine: 7, EndLine: 7, SnapshotStartLine: 7, SnapshotLineCount: 2, Snapshot: "y\n", Comment: "c2", CreatedAt: 2},
+		{ID: "a2", Path: "f.go", Side: "old", StartLine: 7, EndLine: 7, SnapshotStartLine: 7, SnapshotLineCount: 2, Snapshot: "y\n", Comment: "c2", CreatedAt: 2},
 	}
-	result, err := assemblePayloadFromAnnotations(anns, "")
+	result, err := assemblePayloadFromAnnotations(anns, "", SubmissionKindReview, "")
 	if err != nil {
 		t.Fatalf("assemblePayload: %v", err)
 	}
-	if !strings.Contains(result.Payload, `### 批注 1 — "internal/task/diffreview_coverage_test.go":840-845 (new，来源 index)`) {
+	if !strings.Contains(result.Payload, `### 批注 1 — "internal/task/diffreview_coverage_test.go":840-845 (new)`) {
 		t.Errorf("multi-line range format wrong\ngot: %s", result.Payload)
 	}
-	if !strings.Contains(result.Payload, `### 批注 2 — "f.go":7 (old，来源 "HEAD")`) {
+	if !strings.Contains(result.Payload, `### 批注 2 — "f.go":7 (old)`) {
 		t.Errorf("single-line range format wrong\ngot: %s", result.Payload)
 	}
 	// D9：6 行范围（> 5 行）→ 省略分支，批注 1 块仅头与评论（逐字），其后直接跟批注 2 块（无 fence 段）。
-	omittedBlock := `### 批注 1 — "internal/task/diffreview_coverage_test.go":840-845 (new，来源 index)` + "\n评论：c1"
+	omittedBlock := `### 批注 1 — "internal/task/diffreview_coverage_test.go":840-845 (new)` + "\n评论：c1"
 	if !strings.Contains(result.Payload, omittedBlock+"\n\n### 批注 2") {
 		t.Errorf("6-line range block must omit fence\ngot: %s", result.Payload)
 	}
@@ -72,11 +72,11 @@ func TestPayloadNoteSection(t *testing.T) {
 	anns := []DiffAnnotationRecord{
 		{ID: "a1", Path: "f.go", Side: "new", StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: "x\n", Comment: "c", CreatedAt: 1},
 	}
-	withNote, _ := assemblePayloadFromAnnotations(anns, "please review")
+	withNote, _ := assemblePayloadFromAnnotations(anns, "please review", SubmissionKindReview, "")
 	if !strings.Contains(withNote.Payload, "## 补充说明\nplease review") {
 		t.Errorf("note section missing when note non-empty\ngot: %s", withNote.Payload)
 	}
-	withoutNote, _ := assemblePayloadFromAnnotations(anns, "")
+	withoutNote, _ := assemblePayloadFromAnnotations(anns, "", SubmissionKindReview, "")
 	if strings.Contains(withoutNote.Payload, "## 补充说明") {
 		t.Errorf("note section present when note empty")
 	}
@@ -89,7 +89,7 @@ func TestPayloadAnnotationSorting(t *testing.T) {
 		{ID: "a", Path: "f.go", Side: "new", StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: "x\n", Comment: "a", CreatedAt: 100},
 		{ID: "c", Path: "f.go", Side: "new", StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: "x\n", Comment: "c", CreatedAt: 100},
 	}
-	result, _ := assemblePayloadFromAnnotations(anns, "")
+	result, _ := assemblePayloadFromAnnotations(anns, "", SubmissionKindReview, "")
 	// 顺序应为 a(100), c(100), b(200) → 批注 1=a, 2=c, 3=b
 	idxA := strings.Index(result.Payload, "评论：a")
 	idxC := strings.Index(result.Payload, "评论：c")
@@ -105,7 +105,7 @@ func TestPayloadDynamicFence(t *testing.T) {
 	anns := []DiffAnnotationRecord{
 		{ID: "a1", Path: "f.go", Side: "new", StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: snapshot, Comment: "c", CreatedAt: 1},
 	}
-	result, _ := assemblePayloadFromAnnotations(anns, "")
+	result, _ := assemblePayloadFromAnnotations(anns, "", SubmissionKindReview, "")
 	// 最长反引号串 = 3，fence = 4 个反引号 "````"
 	if !strings.Contains(result.Payload, "````\n"+snapshot+"\n````") {
 		t.Errorf("dynamic fence wrong for triple backtick content\ngot: %s", result.Payload)
@@ -118,30 +118,9 @@ func TestPayloadDynamicFenceMinThree(t *testing.T) {
 	anns := []DiffAnnotationRecord{
 		{ID: "a1", Path: "f.go", Side: "new", StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: snapshot, Comment: "c", CreatedAt: 1},
 	}
-	result, _ := assemblePayloadFromAnnotations(anns, "")
+	result, _ := assemblePayloadFromAnnotations(anns, "", SubmissionKindReview, "")
 	if !strings.Contains(result.Payload, "```\n"+snapshot+"\n```") {
 		t.Errorf("min fence wrong\ngot: %s", result.Payload)
-	}
-}
-
-// TestPayloadSourceLabel 验证来源标签（untracked→untracked；ref 非空→Q(ref)；否则→index）。
-func TestPayloadSourceLabel(t *testing.T) {
-	cases := []struct {
-		name      string
-		rec       DiffAnnotationRecord
-		wantLabel string
-	}{
-		{"untracked", DiffAnnotationRecord{ID: "a", Path: "f.go", Side: "new", Untracked: true, StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: "x", Comment: "c", CreatedAt: 1}, "untracked"},
-		{"ref", DiffAnnotationRecord{ID: "b", Path: "f.go", Side: "old", Ref: "HEAD", StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: "x", Comment: "c", CreatedAt: 1}, `"HEAD"`},
-		{"index", DiffAnnotationRecord{ID: "c", Path: "f.go", Side: "new", StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: "x", Comment: "c", CreatedAt: 1}, "index"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			result, _ := assemblePayloadFromAnnotations([]DiffAnnotationRecord{tc.rec}, "")
-			if !strings.Contains(result.Payload, "来源 "+tc.wantLabel) {
-				t.Errorf("source label wrong, want %s\ngot: %s", tc.wantLabel, result.Payload)
-			}
-		})
 	}
 }
 
@@ -152,7 +131,7 @@ func TestPayloadCoreTooLarge(t *testing.T) {
 	anns := []DiffAnnotationRecord{
 		{ID: "a1", Path: "f.go", Side: "new", StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: "x", Comment: big, CreatedAt: 1},
 	}
-	_, err := assemblePayloadFromAnnotations(anns, "")
+	_, err := assemblePayloadFromAnnotations(anns, "", SubmissionKindReview, "")
 	if err != ErrPayloadTooLarge {
 		t.Fatalf("err=%v want ErrPayloadTooLarge", err)
 	}
@@ -168,14 +147,14 @@ func TestPayloadBoundary65536(t *testing.T) {
 	for lo < hi {
 		mid := (lo + hi + 1) / 2
 		anns[0].Comment = strings.Repeat("c", mid)
-		if _, err := assemblePayloadFromAnnotations(anns, ""); err == nil {
+		if _, err := assemblePayloadFromAnnotations(anns, "", SubmissionKindReview, ""); err == nil {
 			lo = mid
 		} else {
 			hi = mid - 1
 		}
 	}
 	anns[0].Comment = strings.Repeat("c", lo)
-	res, err := assemblePayloadFromAnnotations(anns, "")
+	res, err := assemblePayloadFromAnnotations(anns, "", SubmissionKindReview, "")
 	if err != nil {
 		t.Fatalf("max fitting comment should be accepted: %v", err)
 	}
@@ -183,7 +162,7 @@ func TestPayloadBoundary65536(t *testing.T) {
 		t.Fatalf("payload %d exceeds %d", len(res.Payload), payloadMaxBytes)
 	}
 	anns[0].Comment = strings.Repeat("c", lo+1)
-	if _, err := assemblePayloadFromAnnotations(anns, ""); err != ErrPayloadTooLarge {
+	if _, err := assemblePayloadFromAnnotations(anns, "", SubmissionKindReview, ""); err != ErrPayloadTooLarge {
 		t.Fatalf("+1 byte should be rejected: %v", err)
 	}
 }
@@ -204,19 +183,19 @@ func TestPayloadConcatenationGolden(t *testing.T) {
 	anns := []DiffAnnotationRecord{
 		{ID: "a1", Path: "a.go", Side: "new", StartLine: 1, EndLine: 2, SnapshotStartLine: 1, SnapshotLineCount: 2, Snapshot: "l1\nl2\n", Comment: "c1\n", CreatedAt: 1},
 		// a2 窗口自洽（3..4 覆盖行 3）：仅调整 SnapshotStartLine/SnapshotLineCount，golden 字节不变。
-		{ID: "a2", Path: "b.go", Side: "old", Ref: "", StartLine: 3, EndLine: 3, SnapshotStartLine: 3, SnapshotLineCount: 2, Snapshot: "s1\n", Comment: "c2", CreatedAt: 2},
+		{ID: "a2", Path: "b.go", Side: "old", StartLine: 3, EndLine: 3, SnapshotStartLine: 3, SnapshotLineCount: 2, Snapshot: "s1\n", Comment: "c2", CreatedAt: 2},
 	}
-	result, err := assemblePayloadFromAnnotations(anns, "n1")
+	result, err := assemblePayloadFromAnnotations(anns, "n1", SubmissionKindReview, "")
 	if err != nil {
 		t.Fatalf("assemblePayload: %v", err)
 	}
 	want := fixedHeader +
 		"\n\n## 补充说明\nn1" +
 		"\n\n## 批注" +
-		"\n\n### 批注 1 — \"a.go\":1-2 (new，来源 index)" +
+		"\n\n### 批注 1 — \"a.go\":1-2 (new)" +
 		"\n评论：c1\n" +
 		"\n```\nl1\nl2\n\n```" +
-		"\n\n### 批注 2 — \"b.go\":3 (old，来源 index)" +
+		"\n\n### 批注 2 — \"b.go\":3 (old)" +
 		"\n评论：c2" +
 		"\n```\ns1\n\n```"
 	if result.Payload != want {
@@ -241,7 +220,7 @@ func TestPayloadOmissionLineCountBoundary(t *testing.T) {
 		}
 	}
 	// 行数恰 5 → 未省略，fence 照旧。
-	kept, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{build(5)}, "")
+	kept, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{build(5)}, "", SubmissionKindReview, "")
 	if err != nil {
 		t.Fatalf("assemblePayload(5 lines): %v", err)
 	}
@@ -249,12 +228,12 @@ func TestPayloadOmissionLineCountBoundary(t *testing.T) {
 		t.Errorf("5-line range must keep fence\ngot: %s", kept.Payload)
 	}
 	// 行数恰 6 → 省略，仅批注头与评论（逐字）。
-	omitted, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{build(6)}, "")
+	omitted, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{build(6)}, "", SubmissionKindReview, "")
 	if err != nil {
 		t.Fatalf("assemblePayload(6 lines): %v", err)
 	}
 	want := fixedHeader + "\n\n## 批注\n\n" +
-		`### 批注 1 — "f.go":1-6 (new，来源 index)` + "\n评论：c"
+		`### 批注 1 — "f.go":1-6 (new)` + "\n评论：c"
 	if omitted.Payload != want {
 		t.Errorf("omitted payload mismatch:\n--- got ---\n%s\n--- want ---\n%s", omitted.Payload, want)
 	}
@@ -270,19 +249,19 @@ func TestPayloadOmissionRuneCountBoundary(t *testing.T) {
 			Snapshot: strings.Repeat("a", n), Comment: "c", CreatedAt: 1,
 		}
 	}
-	kept, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{build(300)}, "")
+	kept, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{build(300)}, "", SubmissionKindReview, "")
 	if err != nil {
 		t.Fatalf("assemblePayload(300 runes): %v", err)
 	}
 	if !strings.Contains(kept.Payload, "```\n"+strings.Repeat("a", 300)+"\n```") {
 		t.Errorf("300-rune range must keep fence\ngot: %s", kept.Payload)
 	}
-	omitted, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{build(301)}, "")
+	omitted, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{build(301)}, "", SubmissionKindReview, "")
 	if err != nil {
 		t.Fatalf("assemblePayload(301 runes): %v", err)
 	}
 	want := fixedHeader + "\n\n## 批注\n\n" +
-		`### 批注 1 — "f.go":1 (new，来源 index)` + "\n评论：c"
+		`### 批注 1 — "f.go":1 (new)` + "\n评论：c"
 	if omitted.Payload != want {
 		t.Errorf("omitted payload mismatch:\n--- got ---\n%s\n--- want ---\n%s", omitted.Payload, want)
 	}
@@ -299,19 +278,19 @@ func TestPayloadOmissionRuneCountMultibyteBoundary(t *testing.T) {
 			Snapshot: strings.Repeat("中", n), Comment: "c", CreatedAt: 1,
 		}
 	}
-	kept, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{build(300)}, "")
+	kept, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{build(300)}, "", SubmissionKindReview, "")
 	if err != nil {
 		t.Fatalf("assemblePayload(300 runes): %v", err)
 	}
 	if !strings.Contains(kept.Payload, "```\n"+strings.Repeat("中", 300)+"\n```") {
 		t.Errorf("300-rune multibyte range must keep fence (rune counting, not bytes)\ngot: %s", kept.Payload)
 	}
-	omitted, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{build(301)}, "")
+	omitted, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{build(301)}, "", SubmissionKindReview, "")
 	if err != nil {
 		t.Fatalf("assemblePayload(301 runes): %v", err)
 	}
 	want := fixedHeader + "\n\n## 批注\n\n" +
-		`### 批注 1 — "f.go":1 (new，来源 index)` + "\n评论：c"
+		`### 批注 1 — "f.go":1 (new)` + "\n评论：c"
 	if omitted.Payload != want {
 		t.Errorf("omitted payload mismatch:\n--- got ---\n%s\n--- want ---\n%s", omitted.Payload, want)
 	}
@@ -329,7 +308,7 @@ func TestPayloadOmissionCountsSlicedRangeOnly(t *testing.T) {
 		ID: "a1", Path: "f.go", Side: "new", StartLine: 2, EndLine: 3,
 		SnapshotStartLine: 1, SnapshotLineCount: 4, Snapshot: snapshot, Comment: "c", CreatedAt: 1,
 	}
-	result, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{ann}, "")
+	result, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{ann}, "", SubmissionKindReview, "")
 	if err != nil {
 		t.Fatalf("assemblePayload: %v", err)
 	}
@@ -352,7 +331,7 @@ func TestPayloadRangeTextCountsCRLF(t *testing.T) {
 	}
 	lf, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{
 		build(strings.Repeat("a", 150) + "\n" + strings.Repeat("a", 149)),
-	}, "")
+	}, "", SubmissionKindReview, "")
 	if err != nil {
 		t.Fatalf("assemblePayload(LF): %v", err)
 	}
@@ -361,7 +340,7 @@ func TestPayloadRangeTextCountsCRLF(t *testing.T) {
 	}
 	crlf, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{
 		build(strings.Repeat("a", 150) + "\r\n" + strings.Repeat("a", 149)),
-	}, "")
+	}, "", SubmissionKindReview, "")
 	if err != nil {
 		t.Fatalf("assemblePayload(CRLF): %v", err)
 	}
@@ -399,7 +378,7 @@ func TestPayloadInvalidSnapshotWindowRejected(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{c.ann}, "")
+			_, err := assemblePayloadFromAnnotations([]DiffAnnotationRecord{c.ann}, "", SubmissionKindReview, "")
 			if !errors.Is(err, ErrInvalidSnapshotWindow) {
 				t.Fatalf("err=%v want ErrInvalidSnapshotWindow", err)
 			}

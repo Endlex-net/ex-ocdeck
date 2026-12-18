@@ -18,6 +18,7 @@ import { NotificationConfigPanel } from '../components/NotificationConfigPanel';
 import { BranchPrefixPanel } from '../components/BranchPrefixPanel';
 import { PaletteConfigPanel, type PaletteConfigLoadState } from '../components/PaletteConfigPanel';
 import { TermAppearanceEditor } from '../components/TermAppearanceEditor';
+import { ReviewIgnoreEditor } from '../components/ReviewIgnoreEditor';
 import type { PaletteConfig } from '../palette-focus';
 import { navigate, type ConfigsTab } from '../router';
 import {
@@ -64,6 +65,7 @@ const TABS: { key: ConfigsTab; label: string; id: string; panel: string }[] = [
   { key: 'palette', label: '命令面板', id: 'tab-palette', panel: 'panel-palette' },
   { key: 'branch-prefix', label: '工作空间', id: 'tab-branch-prefix', panel: 'panel-branch-prefix' },
   { key: 'tools', label: '常用工具', id: 'tab-tools', panel: 'panel-tools' },
+  { key: 'review', label: 'Review', id: 'tab-review', panel: 'panel-review' },
 ];
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
@@ -208,7 +210,51 @@ export function SettingsPage({
           <EditorToolsPanel />
         </div>
       )}
+      {tab === 'review' && (
+        <div role="tabpanel" id="panel-review" aria-labelledby="tab-review">
+          <ReviewIgnorePanel />
+        </div>
+      )}
     </>
+  );
+}
+
+/* ============================ Review 子标签：全局屏蔽规则（master-view M4 修订） ============================
+ * 全局规则作用于所有项目的 review 列表；项目级补充规则在 Review 面板弹窗中编辑（与之叠加）。 */
+function ReviewIgnorePanel() {
+  const [patterns, setPatterns] = useState<string[] | null>(null);
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => {
+    api.getGlobalReviewIgnore().then(
+      (r) => setPatterns(r.patterns),
+      (err) => setLoadError(err instanceof ApiError ? err.message : '加载屏蔽规则失败'),
+    );
+  }, []);
+
+  return (
+    <section className="od-card">
+      <div className="od-card-head">
+        <h2>Review 屏蔽规则</h2>
+      </div>
+      {loadError && (
+        <div className="od-alert od-alert-danger">
+          <div className="od-alert-body">{loadError}</div>
+        </div>
+      )}
+      {patterns === null && !loadError && <div className="od-empty">加载中…</div>}
+      {patterns !== null && (
+        <ReviewIgnoreEditor
+          patterns={patterns}
+          scopeNote="全局生效，应用于所有项目的 review 列表。"
+          onSave={async (list) => {
+            const r = await api.putGlobalReviewIgnore(list);
+            setPatterns(r.patterns);
+            return r.patterns;
+          }}
+        />
+      )}
+    </section>
   );
 }
 

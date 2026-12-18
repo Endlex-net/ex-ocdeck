@@ -10,14 +10,13 @@ import (
 	"ocdeck/internal/infrastructure/git"
 )
 
-// GitFileDTO 单文件状态（design.md §21 git/status，与 internal/api/git.go gitFileDTO 字段一致）。
-// lane B 将按 internal/task.GitStatus/GitDiff/GitCommit/GitPush 签名重接 API，DTO 定义在 task 包。
+// GitFileDTO 单文件变更条目（docs/review-centric-refactor-contract.md §2.4.1）。
 type GitFileDTO = application.GitFileDTO
 
-// GitStatusDTO status 响应（含当前分支，design.md §21 git/status）。
+// GitStatusDTO status 响应（含当前分支）。
 type GitStatusDTO = application.GitStatusDTO
 
-// GitDiffDTO diff 响应（单文件两侧版本内容八字段契约，design.md §21 git/diff）。
+// GitDiffDTO diff 响应（单文件两侧版本内容八字段契约 + fingerprint/reviewState）。
 type GitDiffDTO = application.GitDiffDTO
 
 // assertGitRepoTask 解析任务有效模式，校验该任务可作为 git 操作目标（add-plain-dir-project D5
@@ -54,11 +53,62 @@ func (m *Manager) assertGitRepoTask(ctx context.Context, row TaskRow) (ProjectRo
 	}
 }
 
-// GitStatus 返回任务 worktree 的 git 状态（design.md §9/§21）。
-// 持任务锁（与 Suspend/Delete 等生命周期操作互斥，冲突返回 409）防并发。
-// 复用 internal/infrastructure/git.Status + git.CurrentBranch；只读，不进 repo 写锁。
-// not_found 语义与现有一致：任务不存在返回 codeNotFound。
-func (m *Manager) GitStatus(ctx context.Context, taskID string) (GitStatusDTO, error) {
+// viewBase 解析视图的旧侧 treeish 与 HEAD OID（docs/review-centric-refactor-contract.md §2.1）。
+//   - working 视图：旧侧 = HEAD；
+//   - task 视图：旧侧 = merge-base(baseRef, HEAD)；无 baseRef 或无 merge-base 时降级为 HEAD；
+//   - master 视图：旧侧 = master 类基线 tip（two-dot，docs/master-view-and-rename-contract.md §M1），
+//     headOID 返回空串（master 视图无 committedAhead）；基线全部缺失 → invalid_state；
+//   - unborn HEAD：旧侧为空树（HEAD 侧全空），headOID 返回空串表示无提交。
+//
+// baseRef 无法解析属于 git_error（不静默降级）。
+func viewBase(ctx context.Context, worktree, baseRef, scope string) (treeish, headOID string, err error) {
+	if scope == application.ReviewScopeMaster {
+		mb, ok, rerr := git.ResolveMasterBase(ctx, worktree)
+		if rerr != nil {
+			return "", "", newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(rerr)))
+		}
+		if !ok {
+			return "", "", masterUnavailableErr()
+		}
+		return mb.OID, "", nil
+	}
+	headOID, err = git.ResolveHeadOID(ctx, worktree)
+	if errors.Is(err, git.ErrUnbornHead) {
+		return git.EmptyTreeOID, "", nil
+	}
+	if err != nil {
+		return "", "", newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(err)))
+	}
+	if scope == application.ReviewScopeWorking || baseRef == "" {
+		return headOID, headOID, nil
+	}
+	baseOID, err := git.ResolveRefOID(ctx, worktree, baseRef)
+	if err != nil {
+		return "", "", newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(err)))
+	}
+	mbOID, err := git.MergeBase(ctx, worktree, baseOID, headOID)
+	if errors.Is(err, git.ErrNoMergeBase) {
+		return headOID, headOID, nil
+	}
+	if err != nil {
+		return "", "", newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(err)))
+	}
+	return mbOID, headOID, nil
+}
+
+// masterUnavailableErr 为 master 基线全部候选缺失时的错误（view=master 的 invalid_state）。
+func masterUnavailableErr() error {
+	return newOpErr(codeInvalidState, errors.New("仓库无 master/main 分支"))
+}
+
+// GitStatus 返回任务 worktree 在视图 scope（task|working|master）下的每路径一行变更列表（§2.1/§2.4.1）。
+// 持任务锁（与 Suspend/Delete 等生命周期操作互斥，冲突返回 409）。只读，不进 repo 写锁。
+// 项目屏蔽规则在组装前按纯字符串匹配过滤（§2.5.4），被屏蔽路径不计入列表与指纹。
+// master 基线可用性与解析结果随每次响应返回（masterAvailable/masterRef/masterShortOid，M1.2）。
+func (m *Manager) GitStatus(ctx context.Context, taskID, scope string) (GitStatusDTO, error) {
+	if err := checkReviewedScope(scope); err != nil {
+		return GitStatusDTO{}, err
+	}
 	unlock, err := m.tryLockTask(taskID)
 	if err != nil {
 		return GitStatusDTO{}, err
@@ -72,7 +122,6 @@ func (m *Manager) GitStatus(ctx context.Context, taskID string) (GitStatusDTO, e
 	if row.WorktreePath == "" {
 		return GitStatusDTO{}, newOpErr(codeInvalidState, fmt.Errorf("task %s has no worktree", taskID))
 	}
-	// add-plain-dir-project D5：dir 项目 git 操作降级——MUST 在任何 git 命令前拒绝。
 	if _, err := m.assertGitRepoTask(ctx, row); err != nil {
 		return GitStatusDTO{}, err
 	}
@@ -81,48 +130,80 @@ func (m *Manager) GitStatus(ctx context.Context, taskID string) (GitStatusDTO, e
 	if berr != nil {
 		branch = ""
 	}
-	entries, serr := git.Status(ctx, row.WorktreePath)
+	// master 基线只解析一次：既用于 master 视图旧侧，也用于所有视图的可用性字段。
+	mb, mbOK, merr := git.ResolveMasterBase(ctx, row.WorktreePath)
+	if merr != nil {
+		return GitStatusDTO{}, newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(merr)))
+	}
+	var treeish, headOID string
+	if scope == application.ReviewScopeMaster {
+		if !mbOK {
+			return GitStatusDTO{}, masterUnavailableErr()
+		}
+		treeish = mb.OID
+	} else {
+		treeish, headOID, err = viewBase(ctx, row.WorktreePath, row.BaseRef, scope)
+		if err != nil {
+			return GitStatusDTO{}, err
+		}
+	}
+	entries, serr := git.Status(ctx, row.WorktreePath, treeish)
 	if serr != nil {
 		return GitStatusDTO{}, newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(serr)))
 	}
+	// committedAhead 仅 task 视图：merge-base 与 HEAD 之间内容不同的路径（唯一允许的额外 git 调用）。
+	committedSet := map[string]struct{}{}
+	if scope == application.ReviewScopeTask && headOID != "" && treeish != headOID {
+		committedSet, serr = git.CommittedAheadPaths(ctx, row.WorktreePath, treeish, headOID)
+		if serr != nil {
+			return GitStatusDTO{}, newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(serr)))
+		}
+	}
+	ignore, err := m.reviewIgnoreRules(ctx, row.ProjectID)
+	if err != nil {
+		return GitStatusDTO{}, err
+	}
+	path2Row, err := m.reviewedRows(ctx, taskID, scope)
+	if err != nil {
+		return GitStatusDTO{}, err
+	}
 	files := make([]GitFileDTO, 0, len(entries))
 	for _, e := range entries {
-		files = append(files, GitFileDTO{
-			Path: e.Path, X: string(e.X), Y: string(e.Y),
-			Staged: e.Staged, Unstaged: e.Unstaged, Untracked: e.Untracked,
-			Additions: e.Additions, Deletions: e.Deletions, IsBinary: e.IsBinary,
-		})
+		if ignore.Ignored(e.Path) {
+			continue
+		}
+		_, ahead := committedSet[e.Path]
+		f := GitFileDTO{
+			Path: e.Path, Additions: e.Additions, Deletions: e.Deletions, IsBinary: e.IsBinary,
+			ReviewState: application.ReviewStateUnreviewed, CommittedAhead: ahead,
+		}
+		// 仅有盖章记录且非 unmerged 的路径计算指纹（契约 §7：无记录路径零指纹成本）。
+		if rec, ok := path2Row[e.Path]; ok && e.Kind != "u" {
+			fp, err := entryFingerprint(ctx, row.WorktreePath, treeish, e, rec)
+			if err != nil {
+				return GitStatusDTO{}, err
+			}
+			f.ReviewState = deriveReviewState(rec, true, fp)
+		}
+		files = append(files, f)
 	}
-	return GitStatusDTO{Branch: branch, Files: files}, nil
+	dto := GitStatusDTO{Branch: branch, Files: files, MasterAvailable: mbOK}
+	if mbOK {
+		dto.MasterRef = mb.ShortName()
+		dto.MasterShortOID = mb.ShortOID()
+	}
+	return dto, nil
 }
 
-// GitDiff 返回任务 worktree 中单文件 path 的两侧版本内容（design.md §9/§21、
-// codemirror-git-diff design D10）。持任务锁（与生命周期操作互斥，冲突 409）。
-// 固定六阶段，多源失败返回首个：①纯词法校验（untracked 组合约束、path 非空、
-// 绝对路径/`..`/NUL，先于任务锁与任何 git 命令/文件读取）→ ②task/worktree/repo kind 校验 →
-// ③ref rev-parse 解析 → ④旧侧探测+读取 → ⑤新侧读取 → ⑥DTO 组装。
-// 内容来源：untracked=1（调用方声明模式，不二次探测）→ 旧侧不存在、新侧为工作区文件；
-// ref 非空 → ref OID 下 blob；ref 空 → index stage-0（无 stage-0 有其他 stage → invalid_state）。
-// 错误矩阵：词法非法/新侧真实路径逃逸 → invalid_input；未解决冲突 → invalid_state；
-// ref 解析与旧侧 git 失败、子模块 dirty 探测失败 → git_error（透传 stderr）；
-// 新侧非 ENOENT IO 错误 → internal。
-//
-// 本方法为公共加锁入口：阶段①词法校验 → tryLockTask → 阶段② task/worktree/repo kind 校验，
-// 随后调 gitDiffLocked（已持锁核心 helper，承载阶段③④⑤⑥ + UTF-8 规范化管线）。
-// 组装器（D7）MUST 只调 gitDiffLocked（禁止递归加锁）。
-func (m *Manager) GitDiff(ctx context.Context, taskID, ref, path string, untracked bool) (GitDiffDTO, error) {
-	// 阶段①：纯词法校验。untracked 组合约束沿用既有消息；path 校验与工作区读取同源
-	//（git.ValidateDiffPath）。MUST 在任务锁与任何 git 命令/文件读取之前完成。
-	if untracked {
-		if path == "" {
-			return GitDiffDTO{}, newOpErr(codeInvalidInput, errors.New("untracked diff requires a path"))
-		}
-		if ref != "" {
-			return GitDiffDTO{}, newOpErr(codeInvalidInput, errors.New("untracked diff does not accept a ref"))
-		}
-	}
+// GitDiff 返回任务 worktree 中单文件 path 在视图 scope 下的两侧内容（§2.3）。持任务锁。
+// 新侧永远为工作区；旧侧为视图的 treeish（task=merge-base，working=HEAD，unborn 为空树）。
+// 未跟踪文件旧侧天然不存在。词法校验先于任务锁与任何 git 命令。
+func (m *Manager) GitDiff(ctx context.Context, taskID, scope, path string) (GitDiffDTO, error) {
 	if err := git.ValidateDiffPath(path); err != nil {
 		return GitDiffDTO{}, newOpErr(codeInvalidInput, err)
+	}
+	if err := checkReviewedScope(scope); err != nil {
+		return GitDiffDTO{}, err
 	}
 
 	unlock, err := m.tryLockTask(taskID)
@@ -131,7 +212,6 @@ func (m *Manager) GitDiff(ctx context.Context, taskID, ref, path string, untrack
 	}
 	defer unlock()
 
-	// 阶段②：task 存在性与 worktree/repo kind 校验（在任何 git 命令前完成）。
 	row, err := m.store.GetTask(ctx, taskID)
 	if err != nil {
 		return GitDiffDTO{}, newOpErr(codeNotFound, fmt.Errorf("task not found: %w", err))
@@ -142,45 +222,20 @@ func (m *Manager) GitDiff(ctx context.Context, taskID, ref, path string, untrack
 	if _, err := m.assertGitRepoTask(ctx, row); err != nil {
 		return GitDiffDTO{}, err
 	}
-
-	return m.gitDiffLocked(ctx, row, ref, path, untracked)
+	return m.gitDiffLocked(ctx, row, scope, path)
 }
 
-// gitDiffLocked 为已持锁核心 helper（design.md D7 末段 + D9 + specs/git-operations「文件 diff 查看」）。
-// 承载阶段③ref 解析 → ④旧侧探测+读取 → ⑤新侧读取 → ⑥DTO 组装，并在读取两侧 git.SideContent
-// 后对 Content 施加 UTF-8 规范化管线（raw bytes 已由 git 包完成 NUL 嗅探与 524288 byte 截断；
-// 此处追加 ToValidUTF8 + rune 边界 524288 截断）。调用方 MUST 已持任务锁并完成阶段①②校验。
-// 组装器（D7）直接调用本 helper，禁止经公共 GitDiff 入口（会递归加锁死锁）。
-func (m *Manager) gitDiffLocked(ctx context.Context, row TaskRow, ref, path string, untracked bool) (GitDiffDTO, error) {
-	// 阶段③：ref 解析（词法校验全部通过后执行；untracked 模式已保证 ref 为空）。
-	oid := ""
-	var err error
-	if ref != "" {
-		oid, err = git.ResolveRefOID(ctx, row.WorktreePath, ref)
-		if err != nil {
-			return GitDiffDTO{}, newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(err)))
-		}
-	}
-
-	// 阶段④：旧侧探测+读取。untracked=1 为调用方声明的展示模式，旧侧不存在、零 git 探测。
-	var oldSide git.SideContent
-	if untracked {
-		oldSide = git.SideContent{}
-	} else if oid != "" {
-		oldSide, err = git.ReadRefSideContent(ctx, row.WorktreePath, oid, path)
-	} else {
-		oldSide, err = git.ReadIndexSideContent(ctx, row.WorktreePath, path)
-	}
+// gitDiffLocked 为已持锁核心 helper：视图旧侧读取 → 工作区新侧读取 → UTF-8 规范化 → DTO 组装。
+// 调用方 MUST 已持任务锁并完成词法与 kind 校验。
+func (m *Manager) gitDiffLocked(ctx context.Context, row TaskRow, scope, path string) (GitDiffDTO, error) {
+	treeish, _, err := viewBase(ctx, row.WorktreePath, row.BaseRef, scope)
 	if err != nil {
-		if errors.Is(err, git.ErrUnmergedPath) {
-			return GitDiffDTO{}, newOpErr(codeInvalidState, err)
-		}
+		return GitDiffDTO{}, err
+	}
+	oldSide, err := git.ReadRefSideContent(ctx, row.WorktreePath, treeish, path)
+	if err != nil {
 		return GitDiffDTO{}, newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(err)))
 	}
-
-	// 阶段⑤：新侧（工作区）读取。ENOENT 竞态/fifo 等非 regular 类型在读取函数内归为
-	// 新侧不存在；symlink/directory 分别按链接文本/gitlink（rev-parse HEAD）处理；
-	// 子模块 dirty 探测（status --porcelain）失败 → git_error（透传 stderr）。
 	newSide, err := git.ReadWorktreeSideContent(ctx, row.WorktreePath, path)
 	if err != nil {
 		if errors.Is(err, git.ErrInvalidDiffPath) || errors.Is(err, git.ErrWorktreeEscape) {
@@ -192,178 +247,7 @@ func (m *Manager) gitDiffLocked(ctx context.Context, row TaskRow, ref, path stri
 		return GitDiffDTO{}, newOpErr(codeInternal, err)
 	}
 
-	// UTF-8 规范化管线（specs/git-operations「文件 diff 查看」单侧内容处理管线唯一顺序）：
-	// raw bytes → NUL 嗅探（git 包 finalizeSideContent 已完成）→ ToValidUTF8（非法序列替换
-	// U+FFFD）→ 规范化结果按 UTF-8 rune 边界限制至 524288 bytes。truncated=true iff 原始
-	// 读取超限（SideContent.Truncated）或规范化结果因上限被裁短（替换扩张导致的裁短同样置位）。
-	// mode 120000/160000 的侧内容为链接目标/commit OID 文本，规范化无害。
-	oldNorm, oldTrunc := normalizeDiffSideContent(oldSide.Content, oldSide.Truncated)
-	newNorm, newTrunc := normalizeDiffSideContent(newSide.Content, newSide.Truncated)
-
-	// 阶段⑥：DTO 组装。isBinary=任一侧二进制，置位后清空两侧内容但不改变 truncated。
-	dto := GitDiffDTO{
-		OldContent:   oldNorm,
-		NewContent:   newNorm,
-		OldExists:    oldSide.Exists,
-		NewExists:    newSide.Exists,
-		OldMode:      oldSide.Mode,
-		NewMode:      newSide.Mode,
-		IsBinary:     oldSide.IsBinary || newSide.IsBinary,
-		Truncated:    oldTrunc || newTrunc,
-		OldTruncated: oldTrunc,
-		NewTruncated: newTrunc,
-	}
-	if dto.IsBinary {
-		dto.OldContent = ""
-		dto.NewContent = ""
-	}
-	return dto, nil
-}
-
-// resolveBranchDiffRefs 解析分支对比（three-dot）三个 ref 坐标（git-page-enhancements D2）。
-// 仅接收 base（path 非 helper 输入）：依次 ResolveRefOID(base) → git.ResolveHeadOID →
-// git.MergeBase(baseOID, headOID)——先解析两个 OID 再执行 merge-base，避免 ref 在请求期间
-// 移动导致两次解析不一致。错误映射（复用 application/operror.go 集合）：
-//   - base 解析失败 → invalid_input（其后 MUST NOT 执行 ResolveHeadOID/MergeBase/
-//     BranchDiffFiles/blob 读取）；
-//   - git.ErrUnbornHead → invalid_state（唯一判定来源为 typed sentinel，MUST NOT 匹配 stderr 文案）；
-//   - git.ErrNoMergeBase → invalid_state（无共同祖先，typed sentinel）；
-//   - 其他非零 exit → git_error 透传 stderr。
-func resolveBranchDiffRefs(ctx context.Context, worktree, base string) (baseOID, headOID, mergeBaseOID string, err error) {
-	baseOID, err = git.ResolveRefOID(ctx, worktree, base)
-	if err != nil {
-		return "", "", "", newOpErr(codeInvalidInput, err)
-	}
-	headOID, err = git.ResolveHeadOID(ctx, worktree)
-	if err != nil {
-		if errors.Is(err, git.ErrUnbornHead) {
-			return "", "", "", newOpErr(codeInvalidState, err)
-		}
-		return "", "", "", newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(err)))
-	}
-	mergeBaseOID, err = git.MergeBase(ctx, worktree, baseOID, headOID)
-	if err != nil {
-		if errors.Is(err, git.ErrNoMergeBase) {
-			return "", "", "", newOpErr(codeInvalidState, err)
-		}
-		return "", "", "", newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(err)))
-	}
-	return baseOID, headOID, mergeBaseOID, nil
-}
-
-// GitBranchDiffFiles 返回任务 worktree 中 base（merge-base，three-dot）到 HEAD 的变更文件列表
-// （git-page-enhancements D2/D3）。持任务锁（与生命周期操作互斥，冲突 409）。
-// 门禁链与 GitStatus/GitDiff 一致：base 词法校验（空 → invalid_input 零 git 调用）→
-// tryLockTask → GetTask（not_found）→ worktree_path 空（invalid_state）→ assertGitRepoTask
-// → helper → git.BranchDiffFiles。只读，不进 repo 写锁。
-// BaseRef 写入用户输入的原始 base 值；ErrTooManyFilesChanged 与 numstat 执行失败 →
-// git_error 透传（既有 status 口径）。
-func (m *Manager) GitBranchDiffFiles(ctx context.Context, taskID, base string) (application.GitBranchDiffFilesDTO, error) {
-	if base == "" {
-		return application.GitBranchDiffFilesDTO{}, newOpErr(codeInvalidInput, errors.New("base is required"))
-	}
-
-	unlock, err := m.tryLockTask(taskID)
-	if err != nil {
-		return application.GitBranchDiffFilesDTO{}, err
-	}
-	defer unlock()
-
-	row, err := m.store.GetTask(ctx, taskID)
-	if err != nil {
-		return application.GitBranchDiffFilesDTO{}, newOpErr(codeNotFound, fmt.Errorf("task not found: %w", err))
-	}
-	if row.WorktreePath == "" {
-		return application.GitBranchDiffFilesDTO{}, newOpErr(codeInvalidState, fmt.Errorf("task %s has no worktree", taskID))
-	}
-	if _, err := m.assertGitRepoTask(ctx, row); err != nil {
-		return application.GitBranchDiffFilesDTO{}, err
-	}
-
-	_, headOID, mbOID, err := resolveBranchDiffRefs(ctx, row.WorktreePath, base)
-	if err != nil {
-		return application.GitBranchDiffFilesDTO{}, err
-	}
-
-	files, err := git.BranchDiffFiles(ctx, row.WorktreePath, mbOID, headOID)
-	if err != nil {
-		return application.GitBranchDiffFilesDTO{}, newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(err)))
-	}
-	entries := make([]application.GitBranchDiffFileEntry, 0, len(files))
-	for _, f := range files {
-		entries = append(entries, application.GitBranchDiffFileEntry{
-			Path:      f.Path,
-			Additions: f.Additions,
-			Deletions: f.Deletions,
-			IsBinary:  f.IsBinary,
-		})
-	}
-	return application.GitBranchDiffFilesDTO{BaseRef: base, Files: entries}, nil
-}
-
-// GitBranchDiffFile 返回 base（merge-base，three-dot）到 HEAD 单文件 path 两侧内容
-// （git-page-enhancements D4）。门禁链同 GitBranchDiffFiles；path 词法校验
-// （git.ValidateDiffPath）先于锁与任何 git 调用。helper 后先做归属校验：经 BranchDiffFiles
-// 取得变更集合，path 不在集合（rename 按列表新路径判定）→ invalid_input 且零 blob 读取。
-// 归属通过后旧侧（merge-base）先读：失败 git_error 透传且 MUST NOT 读新侧；再读新侧
-// （失败 git_error）。两侧 normalizeDiffSideContent 后按既有组装规则产出 GitDiffDTO
-// （isBinary 清空两侧、truncated 或运算）。只读，不进 repo 写锁。
-func (m *Manager) GitBranchDiffFile(ctx context.Context, taskID, base, path string) (application.GitDiffDTO, error) {
-	if base == "" {
-		return application.GitDiffDTO{}, newOpErr(codeInvalidInput, errors.New("base is required"))
-	}
-	if err := git.ValidateDiffPath(path); err != nil {
-		return application.GitDiffDTO{}, newOpErr(codeInvalidInput, err)
-	}
-
-	unlock, err := m.tryLockTask(taskID)
-	if err != nil {
-		return application.GitDiffDTO{}, err
-	}
-	defer unlock()
-
-	row, err := m.store.GetTask(ctx, taskID)
-	if err != nil {
-		return application.GitDiffDTO{}, newOpErr(codeNotFound, fmt.Errorf("task not found: %w", err))
-	}
-	if row.WorktreePath == "" {
-		return application.GitDiffDTO{}, newOpErr(codeInvalidState, fmt.Errorf("task %s has no worktree", taskID))
-	}
-	if _, err := m.assertGitRepoTask(ctx, row); err != nil {
-		return application.GitDiffDTO{}, err
-	}
-
-	_, headOID, mbOID, err := resolveBranchDiffRefs(ctx, row.WorktreePath, base)
-	if err != nil {
-		return application.GitDiffDTO{}, err
-	}
-
-	files, err := git.BranchDiffFiles(ctx, row.WorktreePath, mbOID, headOID)
-	if err != nil {
-		return application.GitDiffDTO{}, newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(err)))
-	}
-	// 归属校验先于一切侧读取（D4）：path 不在变更集合 → invalid_input，零 blob 读取。
-	changed := false
-	for _, f := range files {
-		if f.Path == path {
-			changed = true
-			break
-		}
-	}
-	if !changed {
-		return application.GitDiffDTO{}, newOpErr(codeInvalidInput, fmt.Errorf("path %q is not changed between %s and HEAD", path, base))
-	}
-
-	// 旧侧（merge-base）先读：失败 git_error 透传且 MUST NOT 读新侧（D2 错误出口）。
-	oldSide, err := git.ReadRefSideContent(ctx, row.WorktreePath, mbOID, path)
-	if err != nil {
-		return application.GitDiffDTO{}, newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(err)))
-	}
-	newSide, err := git.ReadRefSideContent(ctx, row.WorktreePath, headOID, path)
-	if err != nil {
-		return application.GitDiffDTO{}, newOpErr(codeGitError, fmt.Errorf("%s", git.StderrOf(err)))
-	}
-
+	// UTF-8 规范化管线（raw bytes → NUL 嗅探 → ToValidUTF8 → rune 边界 FileContentMaxBytes 截断）。
 	oldNorm, oldTrunc := normalizeDiffSideContent(oldSide.Content, oldSide.Truncated)
 	newNorm, newTrunc := normalizeDiffSideContent(newSide.Content, newSide.Truncated)
 
@@ -383,22 +267,31 @@ func (m *Manager) GitBranchDiffFile(ctx context.Context, taskID, base, path stri
 		dto.OldContent = ""
 		dto.NewContent = ""
 	}
+
+	path2Row, err := m.reviewedRows(ctx, row.ID, scope)
+	if err != nil {
+		return GitDiffDTO{}, err
+	}
+	rec, stamped := path2Row[path]
+	wtd, err := git.ReadWorktreeDigest(ctx, row.WorktreePath, path, rec.WorktreeStat, rec.WorktreeDigest)
+	if err != nil {
+		return GitDiffDTO{}, worktreeDigestErr(err)
+	}
+	dto.Fingerprint = git.DiffFingerprint(git.SideContentDigest(oldSide), wtd.SideDigest)
+	dto.ReviewState = deriveReviewState(rec, stamped, dto.Fingerprint)
 	return dto, nil
 }
 
-// normalizeDiffSideContent 对单侧内容施加 UTF-8 规范化与 rune 边界 524288 byte 上限
-// （specs/git-operations「文件 diff 查看」单侧内容处理管线后两步）。
+// normalizeDiffSideContent 对单侧内容施加 UTF-8 规范化与 rune 边界 FileContentMaxBytes 上限。
 // rawTruncated 为 git 包 finalizeSideContent 已判定的原始读取超限标志。
 // 返回 (normalized, truncated)：truncated=true iff rawTruncated 或规范化结果因 rune 边界裁短。
 func normalizeDiffSideContent(content string, rawTruncated bool) (string, bool) {
-	// ToValidUTF8 把非法字节序列替换为 U+FFFD（"\uFFFD"）。非空内容时规范化；空串透传避免无谓分配。
+	// ToValidUTF8 把非法字节序列替换为 U+FFFD。非空内容时规范化；空串透传避免无谓分配。
 	normalized := content
 	if content != "" {
 		normalized = strings.ToValidUTF8(content, "\uFFFD")
 	}
 	truncated := rawTruncated
-	// 规范化结果按 UTF-8 rune 边界限制至 FileContentMaxBytes：超限时截到不超过上限的最后一个
-	// rune 边界，并置位 truncated（替换扩张使规范化结果超过上限同样裁短置位）。
 	if len(normalized) > git.FileContentMaxBytes {
 		normalized = truncateAtRuneBoundary(normalized, git.FileContentMaxBytes)
 		truncated = true
@@ -424,9 +317,9 @@ func truncateAtRuneBoundary(s string, maxBytes int) string {
 	return s[:end]
 }
 
-// GitCommit 在任务 worktree 中暂存 paths（非空时）并以 message 提交（design.md §9/§21）。
-// 持任务锁（与生命周期操作互斥，冲突 409）。保留 hooks/签名行为，错误原样透传 git stderr。
-// message 为空返回 invalid_input；paths 为空表示提交全部改动（git.Commit 语义）。
+// GitCommit 在任务 worktree 中暂存 paths（非空时）并以 message 提交。持任务锁。
+// 保留 hooks/签名行为，错误原样透传 git stderr。message 为空返回 invalid_input；
+// paths 为空表示提交全部改动（git.Commit 语义）。后端保留，前端不暴露（契约 §2.4）。
 func (m *Manager) GitCommit(ctx context.Context, taskID, message string, paths []string) error {
 	unlock, err := m.tryLockTask(taskID)
 	if err != nil {
@@ -444,7 +337,6 @@ func (m *Manager) GitCommit(ctx context.Context, taskID, message string, paths [
 	if message == "" {
 		return newOpErr(codeInvalidInput, fmt.Errorf("commit message is required"))
 	}
-	// add-plain-dir-project D5：dir 项目 git 操作降级——MUST 在任何 git 命令前拒绝。
 	if _, err := m.assertGitRepoTask(ctx, row); err != nil {
 		return err
 	}
@@ -454,8 +346,7 @@ func (m *Manager) GitCommit(ctx context.Context, taskID, message string, paths [
 	return nil
 }
 
-// GitPush 推送任务 worktree 所在分支到 origin（design.md §9/§21）。
-// 持任务锁（与生命周期操作互斥，冲突 409）。git push -u origin <branch>，MUST NOT force-push。
+// GitPush 推送任务 worktree 所在分支到 origin。持任务锁。git push -u origin <branch>，MUST NOT force-push。
 func (m *Manager) GitPush(ctx context.Context, taskID string) error {
 	unlock, err := m.tryLockTask(taskID)
 	if err != nil {
@@ -470,7 +361,6 @@ func (m *Manager) GitPush(ctx context.Context, taskID string) error {
 	if row.WorktreePath == "" {
 		return newOpErr(codeInvalidState, fmt.Errorf("task %s has no worktree", taskID))
 	}
-	// add-plain-dir-project D5：dir 项目 git 操作降级——MUST 在任何 git 命令前拒绝。
 	if _, err := m.assertGitRepoTask(ctx, row); err != nil {
 		return err
 	}

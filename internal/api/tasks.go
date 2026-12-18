@@ -76,16 +76,21 @@ type TaskBackend interface {
 	//（GitDiffDTO 为单文件两侧版本内容八字段契约，codemirror-git-diff design D1）。
 	// 错误语义经 *application.OpError 携带：not_found/conflict/invalid_input/invalid_state/
 	// git_error/internal，由 mapTaskErr 统一映射 HTTP code/msg。
-	GitStatus(ctx context.Context, taskID string) (application.GitStatusDTO, error)
-	GitDiff(ctx context.Context, taskID, ref, path string, untracked bool) (application.GitDiffDTO, error)
+	GitStatus(ctx context.Context, taskID, scope string) (application.GitStatusDTO, error)
+	GitDiff(ctx context.Context, taskID, scope, path string) (application.GitDiffDTO, error)
 	GitCommit(ctx context.Context, taskID, message string, paths []string) error
 	GitPush(ctx context.Context, taskID string) error
-	// 分支对比（three-dot）只读端点（git-page-enhancements D2）：base 为用户提供的唯一
-	// ref/object identity 输入，three-dot 语义（merge-base）唯一由服务端执行，不暴露裸 OID。
-	// 门禁链与 GitStatus/GitDiff 一致；错误语义经 *application.OpError 携带
-	//（not_found/conflict/invalid_input/invalid_state/git_error），由 mapTaskErr 统一映射。
-	GitBranchDiffFiles(ctx context.Context, taskID, base string) (application.GitBranchDiffFilesDTO, error)
-	GitBranchDiffFile(ctx context.Context, taskID, base, path string) (application.GitDiffDTO, error)
+	// 单文件撤销（契约 §4）：返回 {mode, clearedAnnotations}。
+	GitDiscard(ctx context.Context, taskID, scope, path string) (application.GitDiscardDTO, error)
+	// 项目级文件屏蔽规则（契约 §2.5.3）。
+	GetReviewIgnorePatterns(ctx context.Context, projectID string) ([]string, error)
+	SetReviewIgnorePatterns(ctx context.Context, projectID string, lines []string) ([]string, error)
+	// 浏览模式文件路径列表（契约 §2.3）：只读，仅路径。
+	GitFiles(ctx context.Context, taskID string) (application.GitFilesDTO, error)
+	// diff reviewed 三态盖章（契约 §2.2）：scope 取 task|working。
+	MarkGitReviewed(ctx context.Context, taskID, scope, path, expectedFingerprint string) (application.GitReviewedDTO, error)
+	UnmarkGitReviewed(ctx context.Context, taskID, scope, path string) error
+	BatchMarkGitReviewed(ctx context.Context, taskID, scope string, paths []string, skipOutdated bool) (application.GitReviewedBatchDTO, error)
 	// RerunInit 手动重跑 init 脚本（design.md §8，tasks 3.6）。
 	// 返回 claim 后的任务行（init_status=running），供 API 层 200+DTO。
 	// application.OpError 映射：invalid_state → 422、conflict → 409。

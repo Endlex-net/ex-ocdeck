@@ -20,6 +20,8 @@ function makeDiff(over: Partial<GitDiffResult>): GitDiffResult {
     newMode: '100644',
     isBinary: false,
     truncated: false,
+    fingerprint: 'fp',
+    reviewState: 'unreviewed',
     ...over,
   };
 }

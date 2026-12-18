@@ -10,12 +10,14 @@ import type {
   FileEditRead,
   FileEditWriteInput,
   FileEditWriteResult,
-  GitBranchDiffFilesResult,
   GitDiffResult,
+  GitDiscardResult,
+  GitRepoFilesResult,
   GitStatus,
   GlobalEnvMode,
   GlobalEnvResponse,
   HostEnvResponse,
+  HumanOpsResult,
   LifecycleConfig,
   NotificationConfig,
   NotificationConfigPut,
@@ -26,10 +28,13 @@ import type {
   Project,
   ProjectDetail,
   ProjectKind,
+  ReviewIgnoreResult,
+  ReviewScope,
   ServerStatus,
   Submission,
   SubmissionAnnotationRef,
   SubmissionsListResponse,
+  SubmissionType,
   Task,
   TaskDetail,
   TaskInfoPatch,
@@ -299,31 +304,43 @@ export const api = {
   /** 跨项目活跃会话列表（design.md D3）：快照语义，agentStatus 不可用时缺省。 */
   listActiveSessions: () => request<ActiveSessionItem[]>('GET', '/tasks/active'),
 
-  gitStatus: (taskID: string) => request<GitStatus>('GET', `/tasks/${taskID}/git/status`),
-  /** 单文件两侧版本内容（八字段契约，见 GitDiffResult）；path 恒非空（空 path 由服务端拒绝）。 */
-  gitDiff: (taskID: string, ref: string, path: string, untracked: boolean) =>
-    request<GitDiffResult>('GET', `/tasks/${taskID}/git/diff`, undefined, {
-      ...(ref ? { ref } : {}),
-      ...(path ? { path } : {}),
-      ...(untracked ? { untracked: '1' } : {}),
-    }),
-  /** paths 为空数组 = 提交全部改动。 */
-  gitCommit: (taskID: string, message: string, paths: string[]) =>
-    request<void>('POST', `/tasks/${taskID}/git/commit`, { message, paths }),
+  /** 文件列表（契约 §2.4.1）：view 缺省 working；每路径一行，屏蔽规则由服务端过滤。 */
+  gitStatus: (taskID: string, view: ReviewScope = 'working') =>
+    request<GitStatus>('GET', `/tasks/${taskID}/git/status`, undefined, { view }),
+  /** 单文件两侧内容（八字段契约）：scope=task 旧侧 merge-base、working 旧侧 HEAD；新侧恒为工作区。 */
+  gitDiff: (taskID: string, path: string, scope: ReviewScope) =>
+    request<GitDiffResult>('GET', `/tasks/${taskID}/git/diff`, undefined, { path, scope }),
   gitPush: (taskID: string) => request<void>('POST', `/tasks/${taskID}/git/push`),
+  /** 撤销单文件变更（契约 §4）：scope 决定恢复基线（task=merge-base，working=HEAD）。 */
+  gitDiscard: (taskID: string, path: string, scope: ReviewScope) =>
+    request<GitDiscardResult>('POST', `/tasks/${taskID}/git/discard`, { path, scope }),
+  /** 人类手动改动明细（契约 §5.4）。 */
+  gitHumanOps: (taskID: string) => request<HumanOpsResult>('GET', `/tasks/${taskID}/git/human-ops`),
+  /** paths 缺省或空数组 = 清空全部未同步记录。 */
+  gitClearHumanOps: (taskID: string, paths?: string[]) =>
+    request<void>('DELETE', `/tasks/${taskID}/git/human-ops`, paths && paths.length > 0 ? { paths } : undefined),
 
-  /** 分支对比变更文件列表（git-page-enhancements D2）：three-dot 语义唯一由服务端执行，
-   *  base 为用户输入原值；响应 baseRef 精确回显、无任何 OID 字段。 */
-  gitBranchDiffFiles: (taskID: string, base: string) =>
-    request<GitBranchDiffFilesResult>('GET', `/tasks/${taskID}/git/branch-diff/files`, undefined, {
-      base,
-    }),
-  /** 分支对比单文件 diff：旧侧 merge-base 版本、新侧 HEAD 版本，复用 GitDiffResult 八字段契约。 */
-  gitBranchDiffFile: (taskID: string, base: string, path: string) =>
-    request<GitDiffResult>('GET', `/tasks/${taskID}/git/branch-diff/file`, undefined, {
-      base,
-      path,
-    }),
+  /** 全仓文件路径（浏览模式，契约 §2.3）：只读，无审阅语义。 */
+  gitFiles: (taskID: string) => request<GitRepoFilesResult>('GET', `/tasks/${taskID}/git/files`),
+
+  /** 标记已审（契约 §2.2）：expectedFingerprint 与服务端当前指纹不等时 409（ApiError.status）。 */
+  gitMarkReviewed: (taskID: string, scope: ReviewScope, path: string, expectedFingerprint: string) =>
+    request<void>('PUT', `/tasks/${taskID}/git/reviewed`, { scope, path, expectedFingerprint }),
+  gitUnmarkReviewed: (taskID: string, scope: ReviewScope, path: string) =>
+    request<void>('DELETE', `/tasks/${taskID}/git/reviewed`, undefined, { scope, path }),
+  /** 批量标记（契约 §2.2）：outdated 路径服务端默认跳过。 */
+  gitBatchMarkReviewed: (taskID: string, scope: ReviewScope, paths: string[]) =>
+    request<void>('POST', `/tasks/${taskID}/git/reviewed/batch`, { scope, paths, skipOutdated: true }),
+
+  /** 项目文件屏蔽规则（契约 §2.5.3）：PUT 整体替换，空数组合法。 */
+  getReviewIgnore: (projectID: string) =>
+    request<ReviewIgnoreResult>('GET', `/projects/${projectID}/review-ignore`),
+  putReviewIgnore: (projectID: string, patterns: string[]) =>
+    request<ReviewIgnoreResult>('PUT', `/projects/${projectID}/review-ignore`, { patterns }),
+  /** 全局屏蔽规则（M4 修订）：GET/PUT /config/review-ignore，形状 {"patterns":[...]} 与项目级同构。 */
+  getGlobalReviewIgnore: () => request<ReviewIgnoreResult>('GET', '/config/review-ignore'),
+  putGlobalReviewIgnore: (patterns: string[]) =>
+    request<ReviewIgnoreResult>('PUT', '/config/review-ignore', { patterns }),
 
   /** 批注列表 + 提交能力（diff-review-workbench D8）；submitCapability.state 非 supported 禁用提交。 */
   listAnnotations: (taskID: string) =>
@@ -338,8 +355,17 @@ export const api = {
     request<void>('DELETE', `/tasks/${taskID}/annotations/${annotationID}`),
 
   /** 提交批注：条目携带 id+revision（与请求时一致，复核失败 409）。 */
-  createSubmission: (taskID: string, annotations: SubmissionAnnotationRef[], note: string) =>
-    request<Submission>('POST', `/tasks/${taskID}/annotation-submissions`, { annotations, note }),
+  createSubmission: (
+    taskID: string,
+    annotations: SubmissionAnnotationRef[],
+    note: string,
+    type: SubmissionType = 'review',
+  ) =>
+    request<Submission>('POST', `/tasks/${taskID}/annotation-submissions`, {
+      type,
+      annotations,
+      note,
+    }),
   /** 分区列表：queue=queued/sending、history=sent、failures=failed/delivery_unknown。 */
   listSubmissions: (taskID: string) =>
     request<SubmissionsListResponse>('GET', `/tasks/${taskID}/annotation-submissions`),

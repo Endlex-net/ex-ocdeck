@@ -137,13 +137,13 @@ func TestMigration0014_ProjectsPathNotUnique_UpgradeFrom0013(t *testing.T) {
 	}
 
 	// 最新版本已记录（0015 起；migration 文件号有跳号，不以文件数断言总数；
-	// parallel-orchestration-console 0020 task_shell_counters 加表后最新版本为 20）。
+	// review-centric 0024 diff_reviewed_files scope 重建后最新版本为 24）。
 	var maxVer int
 	if err := db.QueryRow("SELECT max(version) FROM schema_version").Scan(&maxVer); err != nil {
 		t.Fatal(err)
 	}
-	if maxVer != 20 {
-		t.Errorf("max schema_version = %d, want 20", maxVer)
+	if maxVer != 24 {
+		t.Errorf("max schema_version = %d, want 24", maxVer)
 	}
 }
 

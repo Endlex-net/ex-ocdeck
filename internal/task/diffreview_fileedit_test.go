@@ -214,7 +214,7 @@ func TestFileEdit_Read_EditableLF(t *testing.T) {
 	content := "line1\nline2\nline3\n"
 	writeFileInRepo(t, dir, "f.txt", content, 0o644)
 	m, adapter := newFileEditManager(t, dir)
-	svc := diffreview.New(diffreview.Options{FileEdit: adapter})
+	svc := diffreview.New(diffreview.Options{FileEdit: adapter, Repo: noopDiffReviewRepo{}})
 	_ = m
 
 	res, err := svc.ReadFile(context.Background(), "t1", "f.txt")
@@ -252,7 +252,7 @@ func TestFileEdit_Read_EditableCRLFWithBOM(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, adapter := newFileEditManager(t, dir)
-	svc := diffreview.New(diffreview.Options{FileEdit: adapter})
+	svc := diffreview.New(diffreview.Options{FileEdit: adapter, Repo: noopDiffReviewRepo{}})
 
 	res, err := svc.ReadFile(context.Background(), "t1", "crlf_bom.txt")
 	if err != nil {
@@ -280,7 +280,7 @@ func TestFileEdit_Read_EditableNoNewline(t *testing.T) {
 	initTestGitRepo(t, dir)
 	writeFileInRepo(t, dir, "nonl.txt", "hello", 0o644)
 	_, adapter := newFileEditManager(t, dir)
-	svc := diffreview.New(diffreview.Options{FileEdit: adapter})
+	svc := diffreview.New(diffreview.Options{FileEdit: adapter, Repo: noopDiffReviewRepo{}})
 
 	res, err := svc.ReadFile(context.Background(), "t1", "nonl.txt")
 	if err != nil {
@@ -318,7 +318,7 @@ func TestFileEdit_Read_EditableSpecialMode(t *testing.T) {
 	}
 	defer os.Chmod(full, 0o644)
 	_, adapter := newFileEditManager(t, dir)
-	svc := diffreview.New(diffreview.Options{FileEdit: adapter})
+	svc := diffreview.New(diffreview.Options{FileEdit: adapter, Repo: noopDiffReviewRepo{}})
 
 	res, err := svc.ReadFile(context.Background(), "t1", "setuid.txt")
 	if err != nil {
@@ -343,7 +343,7 @@ func TestFileEdit_Write_LexicalBeforeLock(t *testing.T) {
 		Path: "../escape.txt", Content: "a\n", BaseHash: strings.Repeat("a", 64),
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeInvalidInput) {
 		t.Fatalf("escape path: err=%v want codeInvalidInput", err)
 	}
@@ -360,7 +360,7 @@ func TestFileEdit_Write_TaskNotFound(t *testing.T) {
 		Path: "f.txt", Content: "a\n", BaseHash: strings.Repeat("a", 64),
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "nope", req)
+	_, err := adapter.Write(context.Background(), "nope", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeNotFound) {
 		t.Fatalf("err=%v want codeNotFound", err)
 	}
@@ -375,7 +375,7 @@ func TestFileEdit_Write_FileMissing_InvalidState(t *testing.T) {
 		Path: "nope.txt", Content: "a\n", BaseHash: strings.Repeat("a", 64),
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeInvalidState) {
 		t.Fatalf("missing file: err=%v want codeInvalidState", err)
 	}
@@ -394,7 +394,7 @@ func TestFileEdit_Write_NotRegular_InvalidState(t *testing.T) {
 		Path: "link.txt", Content: "a\n", BaseHash: strings.Repeat("a", 64),
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeInvalidState) {
 		t.Fatalf("symlink: err=%v want codeInvalidState", err)
 	}
@@ -412,7 +412,7 @@ func TestFileEdit_Write_HashMismatch_ConflictZeroWrite(t *testing.T) {
 		Path: "f.txt", Content: "new\n", BaseHash: strings.Repeat("a", 64),
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeConflict) {
 		t.Fatalf("hash mismatch: err=%v want codeConflict", err)
 	}
@@ -435,7 +435,7 @@ func TestFileEdit_Write_ModeMismatch_Conflict(t *testing.T) {
 		Path: "f.txt", Content: "world\n", BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeConflict) {
 		t.Fatalf("mode mismatch: err=%v want codeConflict", err)
 	}
@@ -453,7 +453,7 @@ func TestFileEdit_Write_LineEndingMismatch_Conflict(t *testing.T) {
 		Path: "f.txt", Content: "a\nb\n", BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeConflict) {
 		t.Fatalf("lineEnding mismatch: err=%v want codeConflict", err)
 	}
@@ -472,7 +472,7 @@ func TestFileEdit_Write_Success_LF(t *testing.T) {
 		Path: "f.txt", Content: newContent, BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	res, err := adapter.Write(context.Background(), "t1", req)
+	res, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -506,7 +506,7 @@ func TestFileEdit_Write_Success_CRLFWithBOM(t *testing.T) {
 		Path: "f.txt", Content: newContent, BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingCRLF, BaseMode: "0644",
 	}
-	res, err := adapter.Write(context.Background(), "t1", req)
+	res, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -548,7 +548,7 @@ func TestFileEdit_Write_SpecialModePreserved(t *testing.T) {
 		Path: "f.txt", Content: newContent, BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "4755",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -585,7 +585,7 @@ func TestFileEdit_Write_FinalCheckHashConflict(t *testing.T) {
 		Path: "f.txt", Content: "new\n", BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeConflict) {
 		t.Fatalf("final check hash conflict: err=%v want codeConflict", err)
 	}
@@ -624,7 +624,7 @@ func TestFileEdit_Write_FinalCheckModeConflict(t *testing.T) {
 		Path: "f.txt", Content: "new\n", BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeConflict) {
 		t.Fatalf("final check mode conflict: err=%v want codeConflict", err)
 	}
@@ -661,7 +661,7 @@ func TestFileEdit_Write_FinalCheckTypeConflict(t *testing.T) {
 		Path: "f.txt", Content: "new\n", BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeConflict) {
 		t.Fatalf("final check type conflict: err=%v want codeConflict", err)
 	}
@@ -693,7 +693,7 @@ func TestFileEdit_Write_FinalCheckMissingConflict(t *testing.T) {
 		Path: "f.txt", Content: "new\n", BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeConflict) {
 		t.Fatalf("final check missing conflict: err=%v want codeConflict", err)
 	}
@@ -743,7 +743,7 @@ func TestFileEdit_Write_ParentDirDisappears_InvalidStateNoSystemTemp(t *testing.
 		Path: "sub/f.txt", Content: "new\n", BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeInvalidState) {
 		t.Fatalf("parent dir disappeared: err=%v want codeInvalidState", err)
 	}
@@ -770,7 +770,7 @@ func TestFileEdit_Write_TargetGrewBeyondLimit_Conflict(t *testing.T) {
 		Path: "f.txt", Content: "new\n", BaseHash: diffreview.SHA256Hex([]byte("whatever")),
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeConflict) {
 		t.Fatalf("grew beyond limit: err=%v want codeConflict", err)
 	}
@@ -806,7 +806,7 @@ func TestFileEdit_Write_FinalCheckGrewBeyondLimit_Conflict(t *testing.T) {
 		Path: "f.txt", Content: "new\n", BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeConflict) {
 		t.Fatalf("final check grew beyond limit: err=%v want codeConflict", err)
 	}
@@ -1010,7 +1010,7 @@ func TestFileEdit_Write_ParentSymlinkSwapAfterResolve_Conflict(t *testing.T) {
 		Path: "sub/f.txt", Content: "new\n", BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeConflict) {
 		t.Fatalf("parent dir replaced: err=%v want codeConflict", err)
 	}
@@ -1118,7 +1118,7 @@ func TestFileEdit_Write_RootReplacedAfterResolve_Conflict(t *testing.T) {
 		Path: "f.txt", Content: "new\n", BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeConflict) {
 		t.Fatalf("worktree root replaced: err=%v want codeConflict", err)
 	}
@@ -1141,7 +1141,7 @@ func TestFileEdit_Write_ReadOnlyBaseMode_RejectedByService(t *testing.T) {
 	initTestGitRepo(t, dir)
 	writeFileInRepo(t, dir, "f.txt", "hello\n", 0o644)
 	_, adapter := newFileEditManager(t, dir)
-	svc := diffreview.New(diffreview.Options{FileEdit: adapter})
+	svc := diffreview.New(diffreview.Options{FileEdit: adapter, Repo: noopDiffReviewRepo{}})
 
 	baseHash := diffreview.SHA256Hex([]byte("hello\n"))
 	req := diffreview.FileEditWriteRequest{
@@ -1168,7 +1168,7 @@ func TestFileEdit_Write_ContentCR_RejectedByService(t *testing.T) {
 	initTestGitRepo(t, dir)
 	writeFileInRepo(t, dir, "f.txt", "hello\n", 0o644)
 	_, adapter := newFileEditManager(t, dir)
-	svc := diffreview.New(diffreview.Options{FileEdit: adapter})
+	svc := diffreview.New(diffreview.Options{FileEdit: adapter, Repo: noopDiffReviewRepo{}})
 
 	baseHash := diffreview.SHA256Hex([]byte("hello\n"))
 	req := diffreview.FileEditWriteRequest{
@@ -1205,7 +1205,7 @@ func TestFileEdit_Write_RebuiltTooLarge_InvalidInput(t *testing.T) {
 		Path: "f.txt", Content: newContent, BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
 	}
-	_, err := adapter.Write(context.Background(), "t1", req)
+	_, err := adapter.Write(context.Background(), "t1", req, noopHumanEditRecorder)
 	if !isOpErrCode(err, codeInvalidInput) {
 		t.Fatalf("rebuilt too large: err=%v want codeInvalidInput", err)
 	}
@@ -1231,7 +1231,7 @@ func TestFileEdit_ReadWriteRoundTrip(t *testing.T) {
 	content := "line1\nline2\n"
 	writeFileInRepo(t, dir, "f.txt", content, 0o644)
 	_, adapter := newFileEditManager(t, dir)
-	svc := diffreview.New(diffreview.Options{FileEdit: adapter})
+	svc := diffreview.New(diffreview.Options{FileEdit: adapter, Repo: noopDiffReviewRepo{}})
 
 	// 读取。
 	res, err := svc.ReadFile(context.Background(), "t1", "f.txt")

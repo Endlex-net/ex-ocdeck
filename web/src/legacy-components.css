@@ -1225,28 +1225,23 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
   color: var(--fg);
 }
 
-/* D8：分支对比基础 ref 输入（draft/applied 分离，失焦或 Enter 生效） */
-.git-base-ref {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+/* master 对比视图基线行（契约 M1.3）：只读展示解析到的基线短名与 OID，无 fetch 入口 */
+.git-master-base {
+  padding: 4px 10px;
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
   color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.git-base-ref .input {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-}
-
-/* branch 列表区提示（请输入基础 ref / 无差异 / stale 手动重载） */
-.git-files-hint {
+/* master 基线不可用（契约 M1.2）：禁用态不呈现 hover，光标与降权提示不可点击 */
+.git-view-tab:disabled {
   color: var(--muted);
-  padding: 16px 12px;
-  text-align: center;
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: none;
 }
 
 .git-files-stale {
@@ -1362,41 +1357,52 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-/* D5 三色状态（git-page-enhancements tasks 6.1 三次裁决映射：staged→成功绿 / unstaged→teal /
-   untracked→警告琥珀，色值 token 见 design-system.css --git-staged/--git-unstaged/--git-untracked）；
-   颜色非唯一状态信息，条目附 title/aria-label 状态文本 */
-.git-file-staged {
-  color: var(--git-staged);
-}
-
-.git-file-unstaged {
-  color: var(--git-unstaged);
-}
-
-.git-file-untracked {
-  color: var(--git-untracked);
-}
-
-/* 分支对比已提交条目（tasks 6.1 用户裁决 3）：中性灰蓝（--muted），与三色状态明确不冲突；
-   非颜色提示 = 行内「已提交」badge + title/aria-label 文本 */
-.git-file-committed {
-  color: var(--muted);
-}
-
-.git-file-badge {
+/* 批注计数角标（契约 §6）：muted 色调，仅表示当前文件未提交批注数 */
+.git-file-ann {
   flex-shrink: 0;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
   color: var(--muted);
-  font-size: 10px;
-  line-height: 16px;
+  font-size: 11px;
 }
 
-.git-file input[type='checkbox'] {
-  accent-color: var(--accent);
-  margin: 0;
+/* review-mode P0 §3.1 行首审阅圆圈：空=未审 / 绿 ✓=已审 / 琥珀 ●=需重审（文件级状态） */
+.git-review-dot {
   flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--success);
+  font-size: 9px;
+  line-height: 12px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.git-review-dot-reviewed {
+  border-color: var(--success);
+  background: var(--success-soft);
+}
+
+.git-review-dot-outdated {
+  border-color: var(--warn);
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+
+/* review-mode P0 §3.2 diff 头部标记按钮（.git-diff-header 右端） */
+.git-review-action {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.git-review-action-reviewed {
+  color: var(--success);
+}
+
+.git-review-action-outdated {
+  color: var(--warn);
 }
 
 /* D7：正常 LTR 展示（横向滚动兜底）；两段式条目仅 flat 形态使用（文件名主视觉在前、
@@ -1404,11 +1410,20 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
 .git-file-path {
   flex: 1;
   display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 12px;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  /* 固定内容线高：加入 16px 图标与 13px 文件名后仍保持原 24px 行高 */
+  line-height: 18px;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.git-file-icon {
+  display: block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
 }
 
 /* 文件名：主视觉，继承条目状态色 */
@@ -1419,6 +1434,7 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
 /* 目录路径：次要视觉层级——更小、更淡，不随状态色变化 */
 .git-file-dir {
   flex-shrink: 0;
+  margin-left: 4px;
   color: var(--muted);
   font-size: 11px;
 }
@@ -1435,10 +1451,76 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
   cursor: pointer;
   min-width: 100%;
   width: max-content;
+  position: relative;
 }
 
 .git-tree-dir:hover {
   background: var(--surface-hover);
+}
+
+/* review-mode P0 §3.3 目录行只读聚合：变更数 / 已审 n/m / 子树需重审提示 */
+.git-tree-outdated {
+  color: var(--warn);
+}
+
+.git-tree-count {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.git-tree-reviewed {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+
+/* 溢出入口仅 hover 目录行时出现（占位保留，避免行宽跳动） */
+.git-tree-more-wrap {
+  flex-shrink: 0;
+  position: relative;
+  visibility: hidden;
+}
+
+.git-tree-dir:hover .git-tree-more-wrap,
+.git-tree-more-open {
+  visibility: visible;
+}
+
+.git-tree-more {
+  padding: 0 6px;
+  line-height: 16px;
+}
+
+.git-tree-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow-pop);
+}
+
+.git-tree-menu button {
+  display: block;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.git-tree-menu button:hover {
+  background: var(--surface-hover);
+}
+
+.diff-hunk-pos {
+  align-self: center;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .git-tree-toggle {
@@ -1463,30 +1545,85 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
   color: var(--danger);
 }
 
-.git-commit-box {
+/* 面板底部（契约 §5.5 收尾条 / §6 屏蔽指示）：轻量单行，替代原 commit 框区域 */
+.git-review-footer {
   border-top: 1px solid var(--border);
-  padding: 10px;
+  padding: 6px 10px;
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
+  font-size: 12px;
 }
 
-.git-commit-meta {
+.git-closing {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  color: var(--accent);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* 人类改动提示条（契约 §5.4）：N 项未同步 · 同步给 AI · 忽略 */
+.git-human-ops {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.git-human-op {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+/* 屏蔽规则共享编辑器（全局设置页 / 项目级弹窗，契约 M4 修订） */
+.review-ignore {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.review-ignore-scope {
+  margin: 0;
+  color: var(--fg);
+}
+
+.review-ignore-hint {
+  margin: 0;
   color: var(--muted);
-  font-size: 11px;
 }
 
-.git-commit-meta span {
-  flex: 1;
+.review-ignore-examples {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
 }
 
-.git-commit-msg {
-  resize: vertical;
+.review-ignore-input {
   width: 100%;
-  min-height: 54px;
+  min-height: 120px;
+  resize: vertical;
+}
+
+.review-ignore-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.review-ignore-status {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
 }
 
 .git-diff {

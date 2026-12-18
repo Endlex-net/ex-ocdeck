@@ -46,7 +46,6 @@ vi.mock('../api', () => ({
   api: {
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
-    gitCommit: vi.fn(),
     gitPush: vi.fn(),
     listAnnotations: vi.fn(),
     createAnnotation: vi.fn(),
@@ -86,7 +85,7 @@ beforeEach(() => {
   media.narrow = false;
   mediaListeners.clear();
   installControllableMatchMedia();
-  gitStatusMock.mockResolvedValue({ branch: 'main', files: [] });
+  gitStatusMock.mockResolvedValue({ branch: 'main', masterAvailable: true, masterRef: '', masterShortOid: '', files: [] });
   listAnnotationsMock.mockResolvedValue({
     annotations: [],
     submitCapability: { state: 'unknown', reason: '' },

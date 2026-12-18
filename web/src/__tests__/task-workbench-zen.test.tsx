@@ -350,7 +350,7 @@ describe('工作台热键（window capture）', () => {
 
   it('Git 控件内同样生效，切换 Git 标签后全屏保持', async () => {
     const { container, unmount } = await renderPage();
-    click(tabButton(container, 'Git'));
+    click(tabButton(container, 'Review'));
     const gitControl = container.querySelector<HTMLElement>('[data-testid="git-control"]')!;
     press(gitControl);
     expect(isZen(container)).toBe(true);
@@ -473,7 +473,7 @@ describe('桌面任务轨与移动端边界', () => {
     const { container, unmount } = await renderPage();
     click(zenButton(container)!);
     click(rail(container)!.querySelector<HTMLButtonElement>('button[aria-label="隐藏任务轨"]')!);
-    click(tabButton(container, 'Git'));
+    click(tabButton(container, 'Review'));
     expect(rail(container)).toBeNull();
     expect(container.querySelector('button[aria-label="展开任务轨"]')).not.toBeNull();
     click(tabButton(container, '终端'));
@@ -523,7 +523,7 @@ describe('终端与 Git 工作区连续性', () => {
   it('进入、rail 显隐与退出不卸载 TUI/shell/Git，TUI 的 wsPath 与 active 不变', async () => {
     env.shells = ['sh1'];
     const { container, unmount } = await renderPage();
-    click(tabButton(container, 'Git'));
+    click(tabButton(container, 'Review'));
     click(tabButton(container, '终端'));
     const panes = [...container.querySelectorAll('.pane')];
     const mountedBefore = env.lifecycle.length;

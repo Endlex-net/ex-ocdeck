@@ -18,11 +18,10 @@ function formatTime(ts: number | null): string {
   return `${d.getMonth() + 1}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function annLabel(a: { path: string; side: string; ref: string; untracked: boolean; startLine: number; endLine: number }): string {
-  const src = a.untracked ? 'untracked' : a.ref || 'index';
+function annLabel(a: { path: string; side: string; startLine: number; endLine: number }): string {
   return `${a.path} · ${a.side === 'old' ? '旧侧' : '新侧'} L${a.startLine}${
     a.endLine > a.startLine ? `-${a.endLine}` : ''
-  } · ${src}`;
+  }`;
 }
 
 /** 提交只读详情（spec「提交清空与历史」：历史展示批注快照；失败/投递未知展示可复制 payload，

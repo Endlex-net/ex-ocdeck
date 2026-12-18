@@ -157,12 +157,18 @@ func parseOrdinary(record []byte) (*FileStatus, error) {
 	xy := string(fields[1])
 	x, y := normalizeXY(xy)
 	return &FileStatus{
-		Kind:     "1",
-		Path:     string(fields[8]),
-		X:        x,
-		Y:        y,
-		Staged:   x != ' ' && x != '?',
-		Unstaged: y != ' ' && y != '?',
+		Kind:         "1",
+		Path:         string(fields[8]),
+		X:            x,
+		Y:            y,
+		Staged:       x != ' ' && x != '?',
+		Unstaged:     y != ' ' && y != '?',
+		Submodule:    string(fields[2]),
+		HeadMode:     string(fields[3]),
+		IndexMode:    string(fields[4]),
+		WorktreeMode: string(fields[5]),
+		HeadOID:      string(fields[6]),
+		IndexOID:     string(fields[7]),
 	}, nil
 }
 
@@ -176,13 +182,17 @@ func parseRename(record []byte) (*FileStatus, error) {
 	xy := string(fields[1])
 	x, y := normalizeXY(xy)
 	return &FileStatus{
-		Kind:     "2",
-		Path:     string(fields[9]), // 新路径（目标）
-		Rename:   "",                // 旧路径由调用方填充
-		X:        x,
-		Y:        y,
-		Staged:   x != ' ' && x != '?',
-		Unstaged: y != ' ' && y != '?',
+		Kind:         "2",
+		Path:         string(fields[9]), // 新路径（目标）
+		Rename:       "",                // 旧路径由调用方填充
+		X:            x,
+		Y:            y,
+		Staged:       x != ' ' && x != '?',
+		Unstaged:     y != ' ' && y != '?',
+		Submodule:    string(fields[2]),
+		IndexMode:    string(fields[4]),
+		WorktreeMode: string(fields[5]),
+		IndexOID:     string(fields[7]),
 	}, nil
 }
 

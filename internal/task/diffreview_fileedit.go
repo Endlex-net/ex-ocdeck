@@ -205,7 +205,7 @@ func resolveConfined(worktree, p, path string) (real string, notExist bool, err 
 // 重读当前字节+hash/换行/mode 比对（步骤 4）→ BOM 推导+换行重建（步骤 5，调用 diffreview 纯函数）→
 // 临时文件写入+chmod（步骤 6）→ 终检（步骤 7）→ rename（步骤 8）→ 返回新 hash（步骤 9）。
 // 前置失败零副作用（不创建临时文件/不改目标）；rename 前失败清理临时文件。
-func (a *FileEditPortAdapter) Write(ctx context.Context, taskID string, req diffreview.FileEditWriteRequest) (diffreview.FileEditWriteResult, error) {
+func (a *FileEditPortAdapter) Write(ctx context.Context, taskID string, req diffreview.FileEditWriteRequest, record diffreview.HumanEditRecorder) (diffreview.FileEditWriteResult, error) {
 	// 词法校验（先于任务锁）。
 	if err := git.ValidateDiffPath(req.Path); err != nil {
 		return diffreview.FileEditWriteResult{}, newOpErr(codeInvalidInput, err)
@@ -362,16 +362,27 @@ func (a *FileEditPortAdapter) Write(ctx context.Context, taskID string, req diff
 		return diffreview.FileEditWriteResult{}, cerr
 	}
 
-	// 步骤 8：原子 rename（renameat 相对 dirFd，F13：不经可被替换的路径组件）。
+	// 步骤 7.5：先记账后写文件（契约 §5.2）。记账失败 → 文件未写入、记录未变，直接返回。
+	newHash := diffreview.SHA256Hex(rebuilt)
+	rollback, err := record(ctx, currentBytes, rebuilt, newHash)
+	if err != nil {
+		cleanupTemp()
+		return diffreview.FileEditWriteResult{}, err
+	}
+
+	// 步骤 8：原子 rename（renameat 相对 dirFd，F13：不经可被替换的路径组件）。rename 失败则回滚记账。
 	if err := unix.Renameat(dirFd, tempName, dirFd, base); err != nil {
 		cleanupTemp()
+		if rbErr := rollback(); rbErr != nil {
+			return diffreview.FileEditWriteResult{}, newOpErr(codeInternal, fmt.Errorf("rename temp to %q: %w (record rollback also failed: %w)", req.Path, err, rbErr))
+		}
 		return diffreview.FileEditWriteResult{}, newOpErr(codeInternal, fmt.Errorf("rename temp to %q: %w", req.Path, err))
 	}
 
 	// 步骤 9：响应新 baseHash。直接取已知 rebuilt bytes 的 SHA-256（rename 已将临时文件
 	// 原子替换为目标，内容即为 rebuilt bytes；MUST NOT 重读目标——可能读到并发外部写入或
 	// 因 IO 失败把已成功的写报告为 internal）。
-	return diffreview.FileEditWriteResult{BaseHash: diffreview.SHA256Hex(rebuilt)}, nil
+	return diffreview.FileEditWriteResult{BaseHash: newHash}, nil
 }
 
 // preFinalCheckHook 仅供终检测试注入：在临时文件写入后、终检前调用，参数为目标文件路径。

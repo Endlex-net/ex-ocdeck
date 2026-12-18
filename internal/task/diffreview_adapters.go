@@ -12,16 +12,16 @@ package task
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
+	"ocdeck/internal/application"
+	"ocdeck/internal/application/diffreview"
+	"ocdeck/internal/infrastructure/git"
 	"os"
 	"path/filepath"
 	"strings"
 
 	appagent "ocdeck/internal/application/agentprovider"
-	"ocdeck/internal/application/diffreview"
-	"ocdeck/internal/infrastructure/git"
 )
 
 // PromptPortAdapter 实现 diffreview.PromptPort（design.md D1/D9，task 层）。
@@ -124,13 +124,11 @@ func NewDiffSourcePortAdapter(m *Manager) *DiffSourcePortAdapter {
 // 编译期断言：*DiffSourcePortAdapter 实现 diffreview.DiffSourcePort（design.md D9 五口全覆盖）。
 var _ diffreview.DiffSourcePort = (*DiffSourcePortAdapter)(nil)
 
-// Read 读取单个 diff 来源两侧版本内容（design.md D9 DiffSourcePort）。
-// 实现为 GitDiff 公共入口的等价路径：阶段①词法校验 → tryLockTask → 阶段② task/worktree/repo 校验
-// → gitDiffLocked（阶段③④⑤⑥ + UTF-8 规范化管线）。错误映射与 GitDiff 一致。
-// 本阶段直接委托 Manager.GitDiff（公共入口已封装完整六阶段 + 加锁），后续 3.6 组装器
-// 在已持锁上下文复用时可直接调 gitDiffLocked（见 design.md D7 末段）。
+// Read 读取单个批注来源两侧版本内容（DiffSourcePort）。
+// 批注锚点固定为任务视图语义（docs/review-centric-refactor-contract.md §3 / §2.4.2）：新侧为工作区，
+// 旧侧为 merge-base（无 baseRef/merge-base 时为 HEAD）。
 func (a *DiffSourcePortAdapter) Read(ctx context.Context, taskID string, src diffreview.DiffSource) (diffreview.DiffSourceResult, error) {
-	dto, err := a.m.GitDiff(ctx, taskID, src.Ref, src.Path, src.Untracked)
+	dto, err := a.m.GitDiff(ctx, taskID, application.ReviewScopeTask, src.Path)
 	if err != nil {
 		return diffreview.DiffSourceResult{}, err
 	}
@@ -156,14 +154,6 @@ func (a *DiffSourcePortAdapter) Read(ctx context.Context, taskID string, src dif
 func (a *DiffSourcePortAdapter) ReadLocked(ctx context.Context, taskID string, srcs []diffreview.DiffSource, fn diffreview.DiffReadCallback) error {
 	// 阶段①：全部来源词法校验（锁前，与 GitDiff 公共入口同源）。
 	for _, src := range srcs {
-		if src.Untracked {
-			if src.Path == "" {
-				return newOpErr(codeInvalidInput, errors.New("untracked diff requires a path"))
-			}
-			if src.Ref != "" {
-				return newOpErr(codeInvalidInput, errors.New("untracked diff does not accept a ref"))
-			}
-		}
 		if err := git.ValidateDiffPath(src.Path); err != nil {
 			return newOpErr(codeInvalidInput, err)
 		}
@@ -191,7 +181,7 @@ func (a *DiffSourcePortAdapter) ReadLocked(ctx context.Context, taskID string, s
 	// F14/D7：来源读取失败不立即返回——错误交给回调汇总后继续遍历剩余来源
 	//（D7：后续来源仍须读取以汇总 error/truncated）。仅回调自身返回错误才中止。
 	for _, src := range srcs {
-		dto, derr := a.m.gitDiffLocked(ctx, row, src.Ref, src.Path, src.Untracked)
+		dto, derr := a.m.gitDiffLocked(ctx, row, application.ReviewScopeTask, src.Path)
 		if derr != nil {
 			// 读取失败：交给回调汇总（回调记录首个排序 error），继续下一来源。
 			if cerr := fn(src, diffreview.DiffSourceResult{}, derr); cerr != nil {

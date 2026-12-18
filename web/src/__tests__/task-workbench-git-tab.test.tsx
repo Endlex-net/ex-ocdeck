@@ -76,7 +76,7 @@ function makeTask(over: Partial<TaskDetail>): TaskDetail {
 
 function gitTab(container: HTMLElement) {
   return [...container.querySelectorAll<HTMLButtonElement>('.tabstrip button')].find(
-    (b) => b.textContent === 'Git',
+    (b) => b.textContent === 'Review',
   );
 }
 
@@ -124,13 +124,13 @@ describe('TaskWorkbenchPage Git 能力判定（add-local-path-task-mode 6.2）',
       gitTab(container)!.click();
     });
     await flushUI();
-    expect(activeTab(container)!.textContent).toBe('Git');
+    expect(activeTab(container)!.textContent).toBe('Review');
 
     // 后续 local-path 帧不降级：Git tab 与面板保留
     act(() => taskSub!.onData(makeTask({ mode: 'local-path', branch: '' })));
     await flushUI();
     expect(gitTab(container)).not.toBeUndefined();
-    expect(activeTab(container)!.textContent).toBe('Git');
+    expect(activeTab(container)!.textContent).toBe('Review');
     unmount();
   });
 
@@ -142,7 +142,7 @@ describe('TaskWorkbenchPage Git 能力判定（add-local-path-task-mode 6.2）',
       gitTab(container)!.click();
     });
     await flushUI();
-    expect(activeTab(container)!.textContent).toBe('Git');
+    expect(activeTab(container)!.textContent).toBe('Review');
 
     act(() => taskSub!.onData(makeTask({ project_kind: 'dir', mode: 'local-path', branch: '' })));
     await flushUI();

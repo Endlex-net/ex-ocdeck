@@ -27,6 +27,8 @@ function makeDiff(over: Partial<GitDiffResult>): GitDiffResult {
     newMode: '100644',
     isBinary: false,
     truncated: false,
+    fingerprint: 'fp',
+    reviewState: 'unreviewed',
     ...over,
   };
 }
@@ -36,8 +38,6 @@ function makeAnn(over: Partial<Annotation>): Annotation {
     id: 'ann-1',
     path: 'a.ts',
     side: 'new',
-    ref: '',
-    untracked: false,
     startLine: 2,
     endLine: 2,
     snapshotStartLine: 1,
@@ -94,8 +94,6 @@ function renderViewer(over: {
     <DiffViewer
       diff={over.diff ?? makeDiff({})}
       path="a.ts"
-      sourceRef=""
-      untracked={false}
       annotations={over.annotations ?? []}
       agentBusy={over.agentBusy ?? false}
       onCreateAnnotation={over.onCreateAnnotation ?? (async () => {})}
@@ -185,8 +183,6 @@ describe('查看模式批注手势（框选/点击 + 快照构造）', () => {
     expect(input).toMatchObject({
       path: 'a.ts',
       side: 'new',
-      ref: '',
-      untracked: false,
       startLine: 3,
       endLine: 4,
       comment: '这里改成 22 有问题',
@@ -534,8 +530,8 @@ describe('行内标记（聚合、悬停摘要、点击定位、三元组隔离�
     const anns = [
       makeAnn({ id: 'b-id', comment: '晚创建', createdAt: 200 }),
       makeAnn({ id: 'a-id', comment: '早创建', createdAt: 100 }),
-      // 其他三元组（staged 视图）：不得在本视图显示
-      makeAnn({ id: 'other', ref: 'HEAD', startLine: 1, endLine: 1, comment: '串扰' }),
+      // 其他文件的批注：不得在本文件显示（身份 = (path, side)，ref 维度已废弃）
+      makeAnn({ id: 'other', path: 'other.ts', startLine: 1, endLine: 1, comment: '串扰' }),
     ];
     const { container, unmount } = renderViewer({
       annotations: anns,
@@ -817,8 +813,6 @@ describe('编辑入口门禁（tasks 5.3）', () => {
         <DiffViewer
           diff={makeDiff({ newContent: 'const a = 1;\nconst b = 222;\nconst c = 3;\nconst d = 4;\n' })}
           path="a.ts"
-          sourceRef=""
-          untracked={false}
           annotations={[]}
           onCreateAnnotation={async () => {}}
           editIO={io}
@@ -877,8 +871,6 @@ describe('编辑入口门禁（tasks 5.3）', () => {
         <DiffViewer
           diff={makeDiff({ newContent: 'const a = 1;\nconst b = 222;\nconst c = 3;\nconst d = 4;\n' })}
           path="a.ts"
-          sourceRef=""
-          untracked={false}
           annotations={[]}
           onCreateAnnotation={async () => {}}
           editIO={io}
@@ -1202,8 +1194,6 @@ describe('编辑模式（进入/写回/横幅）', () => {
         <DiffViewer
           diff={makeDiff({})}
           path="a.ts"
-          sourceRef=""
-          untracked={false}
           annotations={[]}
           onCreateAnnotation={async () => {}}
           editIO={io}
@@ -1453,8 +1443,6 @@ describe('编辑模式（进入/写回/横幅）', () => {
         <DiffViewer
           diff={d}
           path="a.ts"
-          sourceRef=""
-          untracked={false}
           annotations={[]}
           onCreateAnnotation={onCreateAnnotation}
           editIO={io}
@@ -1510,8 +1498,6 @@ describe('编辑模式（进入/写回/横幅）', () => {
         <DiffViewer
           diff={makeDiff({})}
           path="a.ts"
-          sourceRef=""
-          untracked={false}
           annotations={[]}
           onCreateAnnotation={async () => {}}
           editIO={io}

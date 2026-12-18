@@ -3,22 +3,10 @@ import type { Annotation, DiffSide, GitDiffResult } from '../../types';
 /* ============================ diff review 纯函数助手（diff-review-workbench D4/D8） ============================
  * 快照构造、视图三元组匹配、批注排序——全部不依赖 CodeMirror / React，便于单测。 */
 
-/** 视图身份三元组（design D8 前端落点）：同路径 staged/unstaged/untracked 是不同视图。 */
-export interface ViewTriple {
-  path: string;
-  ref: string;
-  untracked: boolean;
-}
-
-export function sameTriple(a: ViewTriple, b: ViewTriple): boolean {
-  return a.path === b.path && a.ref === b.ref && a.untracked === b.untracked;
-}
-
-/** 批注按视图三元组过滤：同路径不同来源的批注互不串标记。 */
-export function filterByTriple(annotations: Annotation[], view: ViewTriple): Annotation[] {
-  return annotations.filter(
-    (a) => a.path === view.path && a.ref === view.ref && a.untracked === view.untracked,
-  );
+/** 批注按文件过滤（契约 §3）：身份 = (path, side)，两视图共享同一工作区文件的批注；
+ *  side 分流由调用方按侧完成。 */
+export function filterByPath(annotations: Annotation[], path: string): Annotation[] {
+  return annotations.filter((a) => a.path === path);
 }
 
 /** 批注排序键唯一（design D7 / spec 行内标记）：（createdAt 升序，平局 id 字典序）。 */

@@ -40,6 +40,8 @@ function makeMdDiff(over: Partial<GitDiffResult> = {}): GitDiffResult {
     newMode: '100644',
     isBinary: false,
     truncated: false,
+    fingerprint: 'fp',
+    reviewState: 'unreviewed',
     ...over,
   };
 }
@@ -49,8 +51,6 @@ function makeBlockAnn(over: Partial<Annotation>): Annotation {
     id: 'b1',
     path: 'a.md',
     side: 'new',
-    ref: '',
-    untracked: false,
     startLine: 3,
     endLine: 3,
     snapshotStartLine: 1,
@@ -95,8 +95,6 @@ function renderViewerWithAnnotations(over: {
     <DiffViewer
       diff={over.diff ?? makeMdDiff()}
       path="a.md"
-      sourceRef=""
-      untracked={false}
       annotations={over.annotations ?? []}
       onCreateAnnotation={over.onCreateAnnotation ?? (async () => {})}
       onLocateAnnotations={over.onLocateAnnotations ?? (() => {})}
@@ -538,18 +536,18 @@ describe('DiffViewer 草稿生命周期与数据契约（owner 为 DiffViewer）
     mounted.unmount();
   });
 
-  it('徽章视图身份三元组隔离与点击定位（DiffViewer 层过滤 + 既有定位链路）', async () => {
+  it('徽章按文件 + 侧隔离与点击定位（DiffViewer 层过滤 + 既有定位链路）', async () => {
     const onLocateAnnotations = vi.fn();
     const { container, unmount } = renderViewerWithAnnotations({
       annotations: [
-        makeBlockAnn({ startLine: 3, endLine: 3 }), // ref='' 匹配当前视图 → 新侧栏徽章
+        makeBlockAnn({ startLine: 3, endLine: 3 }), // 当前文件新侧 → 新侧栏徽章
         makeBlockAnn({
-          id: 'other-ref',
-          ref: 'HEAD',
+          id: 'other-file',
+          path: 'other.md',
           startLine: 3,
           endLine: 3,
-          comment: 'HEAD来源批注',
-        }), // 不同 ref：不匹配当前视图，任何栏都不显示
+          comment: '他文件批注',
+        }), // 不同文件：任何栏都不显示
         makeBlockAnn({
           id: 'other-side',
           side: 'old',
@@ -563,10 +561,10 @@ describe('DiffViewer 草稿生命周期与数据契约（owner 为 DiffViewer）
     await until(() => editorViews(container).length === 1);
     enterPreview(container);
     const panes = container.querySelectorAll('.md-diff-pane');
-    // 新侧栏：仅当前视图的 b1；旧侧栏：仅他侧 other-side；HEAD 来源被三元组过滤
+    // 新侧栏：仅当前文件新侧的批注；旧侧栏：仅他侧 other-side；他文件批注被过滤
     expect(panes[1].querySelectorAll('.md-block-badge')).toHaveLength(1);
     expect(panes[0].querySelectorAll('.md-block-badge')).toHaveLength(1);
-    expect(container.textContent).not.toContain('HEAD来源批注');
+    expect(container.textContent).not.toContain('他文件批注');
     // 点击新侧徽章 → 定位匹配条目（既有 onLocateAnnotations 链路）
     act(() =>
       panes[1]

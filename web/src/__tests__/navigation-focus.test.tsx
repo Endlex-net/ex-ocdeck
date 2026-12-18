@@ -239,7 +239,7 @@ function renderShell() {
 
 function gitTab(container: HTMLElement) {
   return [...container.querySelectorAll<HTMLButtonElement>('.tabstrip button')].find(
-    (b) => b.textContent === 'Git',
+    (b) => b.textContent === 'Review',
   );
 }
 
@@ -379,11 +379,11 @@ describe('工作台标签激活（只激活不消费）', () => {
       gitTab(container)!.click();
     });
     await flushUI();
-    expect(activeTab(container)!.textContent).toBe('Git');
+    expect(activeTab(container)!.textContent).toBe('Review');
     // 其他任务的显式请求不影响本页标签
     act(() => fr.requestTerminalFocus('t-other'));
     await flushUI();
-    expect(activeTab(container)!.textContent).toBe('Git');
+    expect(activeTab(container)!.textContent).toBe('Review');
     unmount();
   });
 
@@ -409,7 +409,7 @@ describe('工作台标签激活（只激活不消费）', () => {
       gitTab(container)!.click();
     });
     await flushUI();
-    expect(activeTab(container)!.textContent).toBe('Git');
+    expect(activeTab(container)!.textContent).toBe('Review');
     expect(lastSession().focusCalls).toBe(0);
 
     // 模拟点击侧栏/切换器/指挥中心同任务后的导航焦点请求

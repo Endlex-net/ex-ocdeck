@@ -373,7 +373,7 @@ func TestGitops_Dir_StatusDiffCommitPush_InvalidInput(t *testing.T) {
 	m := newTestManager(t, store, newMockProc(), newMockWorktree(), newMockOC(true))
 
 	// GitStatus
-	_, err := m.GitStatus(context.Background(), "t1")
+	_, err := m.GitStatus(context.Background(), "t1", application.ReviewScopeWorking)
 	if !isOpErrCode(err, codeInvalidInput) {
 		t.Fatalf("GitStatus dir: err = %v, want codeInvalidInput", err)
 	}
@@ -381,7 +381,7 @@ func TestGitops_Dir_StatusDiffCommitPush_InvalidInput(t *testing.T) {
 		t.Fatalf("GitStatus dir err must mention dir kind; got %v", err)
 	}
 	// GitDiff（codemirror-git-diff：path 为词法必填，用合法单文件 path 才能测到 dir kind 降级）。
-	_, err = m.GitDiff(context.Background(), "t1", "", "a.txt", false)
+	_, err = m.GitDiff(context.Background(), "t1", application.ReviewScopeWorking, "a.txt")
 	if !isOpErrCode(err, codeInvalidInput) {
 		t.Fatalf("GitDiff dir: err = %v, want codeInvalidInput", err)
 	}
@@ -407,7 +407,7 @@ func TestGitops_UnknownKind_FailClosed(t *testing.T) {
 		Status: StatusSuspended, WorktreePath: projDir, InitStatus: InitStatusNone}
 	m := newTestManager(t, store, newMockProc(), newMockWorktree(), newMockOC(true))
 
-	_, err := m.GitStatus(context.Background(), "t1")
+	_, err := m.GitStatus(context.Background(), "t1", application.ReviewScopeWorking)
 	if !isOpErrCode(err, codeInternal) {
 		t.Fatalf("GitStatus unknown kind: err = %v, want codeInternal (D1)", err)
 	}
@@ -415,7 +415,7 @@ func TestGitops_UnknownKind_FailClosed(t *testing.T) {
 		t.Fatalf("GitStatus unknown kind err must mention unknown kind; got %v", err)
 	}
 	// codemirror-git-diff：path 为词法必填（阶段①），用合法单文件 path 才能测到未知 kind fail-closed。
-	_, err = m.GitDiff(context.Background(), "t1", "", "a.txt", false)
+	_, err = m.GitDiff(context.Background(), "t1", application.ReviewScopeWorking, "a.txt")
 	if !isOpErrCode(err, codeInternal) {
 		t.Fatalf("GitDiff unknown kind: err = %v, want codeInternal (D1)", err)
 	}

@@ -67,8 +67,6 @@ type annotationDTO struct {
 	ID                string `json:"id"`
 	Path              string `json:"path"`
 	Side              string `json:"side"`
-	Ref               string `json:"ref"`
-	Untracked         bool   `json:"untracked"`
 	StartLine         int    `json:"startLine"`
 	EndLine           int    `json:"endLine"`
 	SnapshotStartLine int    `json:"snapshotStartLine"`
@@ -86,8 +84,6 @@ func newAnnotationDTO(rec diffreview.DiffAnnotationRecord, stale bool) annotatio
 		ID:                rec.ID,
 		Path:              rec.Path,
 		Side:              rec.Side,
-		Ref:               rec.Ref,
-		Untracked:         rec.Untracked,
 		StartLine:         rec.StartLine,
 		EndLine:           rec.EndLine,
 		SnapshotStartLine: rec.SnapshotStartLine,
@@ -107,8 +103,6 @@ type submissionItemDTO struct {
 	AnnotationID      string `json:"annotationId"`
 	Path              string `json:"path"`
 	Side              string `json:"side"`
-	Ref               string `json:"ref"`
-	Untracked         bool   `json:"untracked"`
 	StartLine         int    `json:"startLine"`
 	EndLine           int    `json:"endLine"`
 	SnapshotStartLine int    `json:"snapshotStartLine"`
@@ -121,8 +115,6 @@ func newSubmissionItemDTO(it diffreview.DiffReviewSubmissionItemRecord) submissi
 		AnnotationID:      it.AnnotationID,
 		Path:              it.Path,
 		Side:              it.Side,
-		Ref:               it.Ref,
-		Untracked:         it.Untracked,
 		StartLine:         it.StartLine,
 		EndLine:           it.EndLine,
 		SnapshotStartLine: it.SnapshotStartLine,
@@ -184,8 +176,6 @@ type annotationsListResponse struct {
 type createAnnotationReq struct {
 	Path              string `json:"path"`
 	Side              string `json:"side"`
-	Ref               string `json:"ref"`
-	Untracked         bool   `json:"untracked"`
 	StartLine         int    `json:"startLine"`
 	EndLine           int    `json:"endLine"`
 	SnapshotStartLine int    `json:"snapshotStartLine"`
@@ -207,6 +197,7 @@ type submissionItemReq struct {
 
 // createSubmissionReq POST /annotation-submissions 请求。
 type createSubmissionReq struct {
+	Type        string              `json:"type"`
 	Annotations []submissionItemReq `json:"annotations"`
 	Note        string              `json:"note"`
 }
@@ -306,8 +297,6 @@ func (s *Server) handleCreateAnnotation(w http.ResponseWriter, r *http.Request) 
 		TaskID:            taskID,
 		Path:              req.Path,
 		Side:              req.Side,
-		Ref:               req.Ref,
-		Untracked:         req.Untracked,
 		StartLine:         req.StartLine,
 		EndLine:           req.EndLine,
 		SnapshotStartLine: req.SnapshotStartLine,
@@ -368,6 +357,7 @@ func (s *Server) handleCreateSubmission(w http.ResponseWriter, r *http.Request) 
 	}
 	rec, items, err := s.diffreview.CreateSubmission(r.Context(), diffreview.CreateSubmissionRequest{
 		TaskID:      taskID,
+		Kind:        req.Type,
 		Annotations: anns,
 		Note:        req.Note,
 	})
@@ -454,7 +444,9 @@ func mapDiffReviewErr(err error) *ApiError {
 		return NewError(CodeInternal, err.Error())
 	case errors.Is(err, diffreview.ErrDirProject):
 		return NewError(CodeInvalidInput, err.Error())
-	case errors.Is(err, diffreview.ErrRevisionConflict):
+	case errors.Is(err, diffreview.ErrRevisionConflict),
+		errors.Is(err, diffreview.ErrHumanOpsChanged),
+		errors.Is(err, diffreview.ErrHumanOpsInFlight):
 		return NewError(CodeConflict, err.Error())
 	case errors.Is(err, diffreview.ErrSubmissionNotFound),
 		errors.Is(err, diffreview.ErrAnnotationNotFound):
@@ -462,12 +454,16 @@ func mapDiffReviewErr(err error) *ApiError {
 	case errors.Is(err, diffreview.ErrCapabilityNotReady),
 		errors.Is(err, diffreview.ErrTaskNotRunning),
 		errors.Is(err, diffreview.ErrNoAnchorSession),
+		errors.Is(err, diffreview.ErrNoHumanOps),
 		errors.Is(err, diffreview.ErrInvalidState):
 		return NewError(CodeInvalidState, err.Error())
-	case errors.Is(err, diffreview.ErrEmptyComment),
+	case errors.Is(err, diffreview.ErrHumanOpRecordFailed):
+		// 文件已写入但改动记录失败：明确告知需重新读取文件（不能静默当作普通 internal）。
+		return NewError(CodeInternal, err.Error())
+	case errors.Is(err, diffreview.ErrInvalidSubmissionKind),
+		errors.Is(err, diffreview.ErrEmptyComment),
 		errors.Is(err, diffreview.ErrInvalidAnnotationPath),
 		errors.Is(err, diffreview.ErrInvalidAnnotationSide),
-		errors.Is(err, diffreview.ErrInvalidAnnotationSource),
 		errors.Is(err, diffreview.ErrInvalidAnnotationRange),
 		errors.Is(err, diffreview.ErrInvalidSnapshotWindow),
 		errors.Is(err, diffreview.ErrFieldTooLarge),

@@ -4,263 +4,202 @@ import { useMediaQuery } from '../hooks';
 import type {
   Annotation,
   AnnotationCreateInput,
-  GitBranchDiffFileEntry,
   GitDiffResult,
   GitFileEntry,
   GitStatus,
+  HumanOp,
+  ReviewScope,
+  SubmissionStatus,
   SubmitCapability,
 } from '../types';
 import type { DiffViewMode } from './diff/DiffViewer';
 import { BranchIcon, SidebarCollapseIcon, SidebarExpandIcon } from '../icons';
+import { FileTypeIcon, FolderTreeIcon } from '../file-icons';
 import { ResizeHandle, usePersistedSize } from './resize';
 import { ReviewPanel } from './ReviewPanel';
+import {
+  buildFileTree,
+  collectRows,
+  compareBytewise,
+  DEFAULT_REVIEW_UI,
+  ignorePrefill,
+  isPending,
+  isReviewIgnored,
+  planCascade,
+  readReviewUi,
+  REVIEW_UI_WRITE_DEBOUNCE_MS,
+  writeReviewUi,
+  type ReviewFilter,
+  type ReviewUiState,
+  type TreeItem,
+} from './git-review-ui';
+import { ReviewIgnoreEditor } from './ReviewIgnoreEditor';
+import { baseRefShortName } from '../pages/workbench-branch';
 
 // 编辑器代码（CodeMirror 及语言包）整 chunk 懒加载，与主 bundle 分离（design D8）。
 const DiffViewerLazy = lazy(() => import('./diff/DiffViewer'));
+// 浏览模式只读文件视图同样懒加载（CodeMirror 与主 bundle 分离）
+const ReadOnlyFileViewLazy = lazy(() => import('./editor/ReadOnlyFileView'));
 
-const textEncoder = new TextEncoder();
+const REVIEW_TITLE = {
+  unreviewed: '未审',
+  reviewed: '已审',
+  outdated: '已变更·需重审',
+} as const;
 
-/** UTF-8 byte-wise 字典序（与 D3 服务端排序同一比较规则；MUST NOT localeCompare；
- *  也 MUST NOT 用 JS 字符串 `<`——其按 UTF-16 code unit 比较，增补平面字符与 BMP
- *  PUA 的次序和 UTF-8 字节序相反，如 \u{10000} < \uE000）。 */
-export function compareBytewise(a: string, b: string): number {
-  const ua = textEncoder.encode(a);
-  const ub = textEncoder.encode(b);
-  const n = Math.min(ua.length, ub.length);
-  for (let i = 0; i < n; i++) {
-    if (ua[i] !== ub[i]) return ua[i] < ub[i] ? -1 : 1;
-  }
-  if (ua.length === ub.length) return 0;
-  return ua.length < ub.length ? -1 : 1;
-}
-
-/** 展示条目状态（D5）：已提交条目无暂存状态概念，为 null（不套三色）。 */
-type FileRowStatus = 'staged' | 'unstaged' | 'untracked';
-
-/** D5 展示条目：每个 GitFileDTO 展开为 1-2 条（staged+unstaged 同路径出两条），
- *  保留 additions/deletions/isBinary 供统计与二进制标记展示。 */
-export interface FileRow {
-  path: string;
-  status: FileRowStatus | null;
-  /** D6 tree 叶子身份后缀：uncommitted 为 staged|unstaged|untracked，已提交固定字面量 'branch'。 */
-  suffix: string;
-  /** 6.3：已提交条目（branch 视图 three-dot 差异）——只读，点击走 gitBranchDiffFile。 */
-  committed: boolean;
-  /** diff 来源三元组（未提交条目）；已提交条目不使用。 */
-  ref: string;
-  untracked: boolean;
-  additions: number;
-  deletions: number;
-  isBinary: boolean;
-}
-
-const STATUS_RANK: Record<FileRowStatus, number> = { staged: 0, unstaged: 1, untracked: 2 };
-const STATUS_LABELS: Record<FileRowStatus, string> = {
-  staged: '已暂存',
-  unstaged: '未暂存',
-  untracked: '未跟踪',
+const VIEW_LABEL: Record<ReviewScope, string> = { task: '任务变更', working: '未提交', master: 'master 对比' };
+const MASTER_UNAVAILABLE_TIP = '仓库无 master/main 分支';
+const COMMIT_NOTICE = '请检查并提交当前改动。';
+/** 「同步给 AI」提交结果文案（按创建响应的 submission 状态区分，契约 §5.4）。 */
+const SYNC_SUBMIT_TEXT: Record<SubmissionStatus, string> = {
+  queued: '已排队，等待发送给 AI',
+  sending: '正在发送给 AI',
+  sent: '已发送给 AI',
+  failed: '发送失败，可在提交历史中重试',
+  delivery_unknown: '投递结果未知，需人工判断，不会自动重投',
 };
 
-/** 同路径多条目固定次序（tasks 6.3）：已提交 → 已暂存 → 未暂存 → 未跟踪。 */
-const rowOrder = (row: FileRow) => (row.committed ? 0 : 1 + STATUS_RANK[row.status as FileRowStatus]);
+/** 侧栏模式（review-mode P0 §3.4）：变更（审阅列表）与浏览（全仓只读树）。 */
+type GitSideMode = 'changes' | 'browse';
 
-/** D5：GitFileDTO → 展示条目；路径 UTF-8 byte-wise 排序，同路径按固定次序
- *  （tasks 6.3：branch 视图传入已提交条目，与未提交条目混合为单一列表，不去重）。 */
-export function listFileRows(files: GitFileEntry[], committedFiles?: GitBranchDiffFileEntry[]): FileRow[] {
-  const rows: FileRow[] = [];
-  for (const f of committedFiles ?? []) {
-    rows.push({
-      path: f.path, status: null, suffix: 'branch', committed: true, ref: '', untracked: false,
-      additions: f.additions, deletions: f.deletions, isBinary: f.isBinary,
-    });
-  }
-  for (const f of files) {
-    if (f.staged) {
-      rows.push({
-        path: f.path, status: 'staged', suffix: 'staged', committed: false, ref: 'HEAD', untracked: false,
-        additions: f.additions, deletions: f.deletions, isBinary: f.isBinary,
-      });
-    }
-    if (f.unstaged && !f.untracked) {
-      rows.push({
-        path: f.path, status: 'unstaged', suffix: 'unstaged', committed: false, ref: '', untracked: false,
-        additions: f.additions, deletions: f.deletions, isBinary: f.isBinary,
-      });
-    }
-    if (f.untracked) {
-      rows.push({
-        path: f.path, status: 'untracked', suffix: 'untracked', committed: false, ref: '', untracked: true,
-        additions: f.additions, deletions: f.deletions, isBinary: f.isBinary,
-      });
-    }
-  }
-  return rows.sort((a, b) => compareBytewise(a.path, b.path) || rowOrder(a) - rowOrder(b));
+/** 浏览模式当前打开的只读文件：读取期 / 可展示 / 不可展示（按 git/file 拒绝语义降级）。 */
+type BrowseFile =
+  | { path: string; state: 'loading' }
+  | { path: string; state: 'ready'; content: string }
+  | { path: string; state: 'unavailable'; reason: string };
+
+type CascadePlan = { name: string; scope: ReviewScope; targets: string[]; skipped: number };
+type DiscardTarget = { path: string; committedAhead: boolean };
+
+/** 折叠集合切换（返回新 Set，不修改入参）。 */
+function toggledSet(prev: Set<string>, key: string): Set<string> {
+  const next = new Set(prev);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
 }
 
-export type FileTreeItem =
-  | { kind: 'dir'; key: string; name: string; children: FileTreeItem[] }
-  | { kind: 'file'; key: string; name: string; row: FileRow };
-
-/** D6 同名叶子固定次序（tasks 6.3）：已提交 → 已暂存 → 未暂存 → 未跟踪。 */
-const TREE_SUFFIX_RANK: Record<string, number> = { branch: 0, staged: 1, unstaged: 2, untracked: 3 };
-
-/** D6 纯前端投影：目录节点 key=目录路径，文件叶子 key=`path + "\0" + 后缀`（同路径多条目不去重）；
- *  同级按路径段 UTF-8 byte-wise 排序，同路径按固定次序（已提交→已暂存→未暂存→未跟踪）。 */
-export function buildFileTree(rows: FileRow[]): FileTreeItem[] {
-  type Dir = Extract<FileTreeItem, { kind: 'dir' }>;
-  const root: Dir = { kind: 'dir', key: '', name: '', children: [] };
-  for (const row of rows) {
-    const segs = row.path.split('/');
-    let dir = root;
-    for (let i = 0; i < segs.length - 1; i++) {
-      const key = segs.slice(0, i + 1).join('/');
-      let child = dir.children.find((c): c is Dir => c.kind === 'dir' && c.key === key);
-      if (!child) {
-        child = { kind: 'dir', key, name: segs[i], children: [] };
-        dir.children.push(child);
-      }
-      dir = child;
-    }
-    dir.children.push({
-      kind: 'file',
-      key: `${row.path}\0${row.suffix}`,
-      name: segs[segs.length - 1],
-      row,
-    });
-  }
-  const sortDir = (d: Dir) => {
-    d.children.sort((a, b) => {
-      const byName = compareBytewise(a.name, b.name);
-      if (byName !== 0) return byName;
-      // 同名（仅同路径多条目可能）：目录在前，文件按已提交→已暂存→未暂存固定次序
-      if (a.kind !== b.kind) return a.kind === 'dir' ? -1 : 1;
-      return (
-        TREE_SUFFIX_RANK[a.kind === 'file' ? a.row.suffix : ''] -
-        TREE_SUFFIX_RANK[b.kind === 'file' ? b.row.suffix : '']
-      );
-    });
-    for (const c of d.children) if (c.kind === 'dir') sortDir(c);
-  };
-  sortDir(root);
-  return root.children;
+function ReviewModal({
+  title,
+  onClose,
+  actions,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  /** 缺省时由内容自带操作区（如共享屏蔽编辑器）。 */
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-title">{title}</div>
+        <div className="modal-body">{children}</div>
+        {actions && <div className="modal-actions">{actions}</div>}
+      </div>
+    </div>
+  );
 }
 
-type GitViewKind = 'uncommitted' | 'branch';
-
-/** 任务工作台 git 面板（design.md 2.6）：status 分组 + CodeMirror merge diff 渲染 + commit/push
- *  + diff review 批注/提交（diff-review-workbench tasks 5.4）；
- *  git-page-enhancements D5-D8 + tasks 6.3-6.5：混合三色列表（branch 视图为已提交+未提交混合
- *  单列表）、容器级横向滚动、tree 形态投影、未提交/分支对比双视图切换与按条目类型门控
- *  （已提交条目只读，未提交条目两视图完整能力，未提交状态跨视图共享）。 */
+/** 任务工作台 git 面板（契约 §6）：审阅工作台——二维正交分段（变更|浏览 × 任务变更|未提交）、
+ *  单一 diff 状态机、批注/编辑沿用、阅读现场持久化、人类改动同步与撤销、文件屏蔽规则。
+ *  任务代际栅栏（P1-5）：taskID/projectID 变化即递增 genRef，所有异步回包写状态前校验。 */
 export function GitPanel({
   taskID,
+  projectID = '',
   active,
   agentBusy = false,
-  baseRef = '',
 }: {
   taskID: string;
+  /** 任务所属项目（屏蔽规则按项目作用域存取）；空串时屏蔽入口隐藏。 */
+  projectID?: string;
   active: boolean;
   /** agent 会话 busy/retry（design D6 编辑警告横幅）。 */
   agentBusy?: boolean;
-  /** 任务 base_ref（分支对比默认基础 ref）：manual 首次手改置位后，prop 后续变化不覆盖。 */
-  baseRef?: string;
 }) {
   const [status, setStatus] = useState<GitStatus | null>(null);
   const [loadError, setLoadError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  // selected 为 null 表示「全选」（初始状态）；刷新时保留仍存在的选中项
-  const [selected, setSelected] = useState<Set<string> | null>(null);
-  const [message, setMessage] = useState('');
-  const [committing, setCommitting] = useState(false);
   const [pushing, setPushing] = useState(false);
   const [opError, setOpError] = useState(''); // git stderr 原样透传，保留换行
   const [opResult, setOpResult] = useState('');
-  // selFile 为视图身份三元组（design D8）：同路径 staged/unstaged/untracked 是不同视图
-  const [selFile, setSelFile] = useState<{ path: string; ref: string; untracked: boolean } | null>(
-    null,
-  );
+  // ---- 视图与阅读现场（契约 §2.1/§6）：viewRef 在赋值点与 state 同步（X5 单写源） ----
+  const [view, setView] = useState<ReviewScope>(DEFAULT_REVIEW_UI.view);
+  const viewRef = useRef<ReviewScope>(DEFAULT_REVIEW_UI.view);
+  const [filter, setFilter] = useState<ReviewFilter>(DEFAULT_REVIEW_UI.filter);
+  // master 基线可用性（契约 M1.2）：由 status 响应字段 masterAvailable 驱动；
+  // 收到 view=master 的 invalid_state（基线在两次请求之间消失的竞态）时同样置为不可用
+  const [masterAvailable, setMasterAvailable] = useState(true);
+  const [listForm, setListForm] = useState<'flat' | 'tree'>('flat');
+  const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(new Set());
+  // 待应用的持久化现场：首次 status 成功后消费；未消费前不写回，避免默认值覆盖已存现场
+  const pendingRestoreRef = useRef<ReviewUiState | null>(null);
+  const [uiRestored, setUiRestored] = useState(false);
+  // ---- 单一 diff 状态机（契约 §6）：selFile/diff/diffReqSeq/diffLoading ----
+  const [selFile, setSelFile] = useState<string | null>(null);
+  const selFileRef = useRef<string | null>(null);
   const [diff, setDiff] = useState<GitDiffResult | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffError, setDiffError] = useState('');
+  const [pendingDiff, setPendingDiff] = useState<GitDiffResult | null>(null);
+  // diff 请求序号：仅最新请求可写 diff/diffError/diffLoading（I2 乱序防护）
+  const diffReqSeq = useRef(0);
   // 用户 diff 形态选择（DR1）：null = 未选择（按视口默认）；跨文件切换与 resize 保留，面板卸载丢弃。
   const [modeOverride, setModeOverride] = useState<DiffViewMode | null>(null);
-  // 换行开关：默认关（canonical「代码行默认 MUST NOT 折行」，长行横向滚动）；用户可手动切换换行，生命周期与 modeOverride 一致（跨文件/视口保留，卸载丢弃）。
+  // 换行开关：默认关（代码行默认 MUST NOT 折行）；生命周期与 modeOverride 一致。
   const [wrapOverride, setWrapOverride] = useState(false);
-  // 批注 3：编辑/查看模式偏好提升到三元组 key 之外——切文件保持模式（新文件经完整资格预取/门禁）
+  // 批注 3：编辑/查看模式偏好提升到文件 key 之外——切文件保持模式（新文件经完整资格预取/门禁）
   const [editModePreferred, setEditModePreferred] = useState(false);
-  // openDiff 请求序号：仅最新请求可写 diff/diffError/diffLoading（I2 乱序防护）
-  const diffReqSeq = useRef(0);
-  // diff review：批注/提交能力/列表定位高亮
+  // 批注/提交能力/列表定位高亮
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [capability, setCapability] = useState<SubmitCapability>({ state: 'unknown', reason: '' });
   const [highlightIDs, setHighlightIDs] = useState<Set<string>>(new Set());
   // 编辑模式离开守卫（DiffViewer 注册）：切换文件/视图消失前 flush 并等待在途写；阻塞未解决 → 拒绝
   const leaveGuard = useRef<(() => Promise<boolean>) | null>(null);
+  // 文件列表请求序号：仅最新 status 响应可写入（视图快速切换防乱序）
+  const statusSeqRef = useRef(0);
+  // 任务代际（P1-5）：taskID+projectID 变化即递增；异步回包仅在发起代际仍为当前代际时写状态
+  const genRef = useRef(0);
+  const isCurrent = (gen: number) => gen === genRef.current;
   // D6：文件面板宽度持久化（ocdeck:git-side-width，int px ∈ [240,600]，默认 340）+
   // 收起态（会话内 useState 不持久化；≤1024px 堆叠态收起偏好不生效，返回桌面恢复）
   const gitSide = usePersistedSize('ocdeck:git-side-width', 340, 240, 600, true);
   const [gitSideCollapsed, setGitSideCollapsed] = useState(false);
   const narrow = useMediaQuery('(max-width: 1024px)');
   const sideCollapsed = gitSideCollapsed && !narrow;
-  // loadStatus 是 async，setState updater 内不能 await——用 ref 拿当前 selFile。
-  // X5：单写源——ref 只在赋值点（openDiff 设置、loadStatus 清除）与 state 同步更新，
-  // 不再于 render 阶段回写（旧双写会让渲染用旧 state 覆盖 imperative 值）
-  const selFileRef = useRef<{ path: string; ref: string; untracked: boolean } | null>(null);
-
-  // ---- D8：视图与 branch（已提交部分）状态；未提交状态为两视图共享，不清空 ----
-  const [view, setView] = useState<GitViewKind>('uncommitted');
-  // Y6：异步回调（commit 完成）需读「完成时」的视图/base——ref 在赋值点同步，不用发起时闭包
-  const viewRef = useRef<GitViewKind>('uncommitted');
-  // base 输入 draft（编辑中）/applied（已生效）分离：失焦或 Enter 生效，输入过程零请求
-  const [baseDraft, setBaseDraft] = useState('');
-  const [baseApplied, setBaseApplied] = useState('');
-  const baseAppliedRef = useRef('');
-  // manual：用户首次手改置位；baseRef prop 后续变化仅在 !manual 时更新
-  const [baseManual, setBaseManual] = useState(false);
-  const [branchFiles, setBranchFiles] = useState<GitBranchDiffFileEntry[] | null>(null);
-  const [branchListLoading, setBranchListLoading] = useState(false);
-  const [branchListError, setBranchListError] = useState('');
-  const [branchListStale, setBranchListStale] = useState(false);
-  // 已提交条目选中身份 = baseRef + generation + path（tasks 6.5：响应写入按全身份匹配，
-  // 防同路径已提交/未提交交错选择竞态）；与未提交选中相互独立、各自保留、不互相覆盖
-  const [committedSel, setCommittedSel] = useState<{
-    path: string;
-    base: string;
-    generation: number;
-  } | null>(null);
-  // branch 视图 diff 焦点：视图内最近点击的条目类型（评审 W2）——branch 视图按焦点渲染
-  // 已提交或未提交块，uncommitted 视图恒渲染共享未提交选中。
-  // Y2：ref 与 state 同步维护——matches 等异步消费按焦点判定响应写入
-  const [branchFocus, setBranchFocusState] = useState<'committed' | 'uncommitted'>('committed');
-  const branchFocusRef = useRef<'committed' | 'uncommitted'>('committed');
-  const setBranchFocus = (f: 'committed' | 'uncommitted') => {
-    branchFocusRef.current = f;
-    setBranchFocusState(f);
-  };
-  const [committedDiff, setCommittedDiff] = useState<GitDiffResult | null>(null);
-  const [committedDiffLoading, setCommittedDiffLoading] = useState(false);
-  const [committedDiffError, setCommittedDiffError] = useState('');
-  const [committedDiffStale, setCommittedDiffStale] = useState(false);
-  // D6：flat/tree 显式切换（默认 flat）与目录折叠（均会话级，不持久化）
-  const [listForm, setListForm] = useState<'flat' | 'tree'>('flat');
-  const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(new Set());
-  // D8 序号模型：组件级全局单调 requestSeq + latest 游标（纯客户端状态，MUST NOT 进请求/响应）；
-  // generation 为已提交缓存失效代次（base 变更与提交成功均递增），请求捕获发起时值用于响应写入条件判定
-  const generationRef = useRef(0);
-  const requestSeqRef = useRef(0);
-  const latestListSeqRef = useRef(0);
-  const latestFileSeqRef = useRef(0);
-  const committedSelRef = useRef(committedSel);
-  committedSelRef.current = committedSel;
-  const branchFilesRef = useRef(branchFiles);
-  branchFilesRef.current = branchFiles;
-  // applied 变化后待拉取标记：仅 branch 视图（或进入 branch 视图）时真正发起请求，
-  // 避免 prop 同步转移在 uncommitted 视图空耗请求
-  const branchNeedsLoadRef = useRef(false);
+  // ---- 人类改动（契约 §5.4）与屏蔽规则（契约 §2.5） ----
+  const [humanOps, setHumanOps] = useState<HumanOp[]>([]);
+  const [humanOpsModal, setHumanOpsModal] = useState<'preview' | 'ignore' | null>(null);
+  // 「同步给 AI」在途标记：创建 submission 响应前禁用按钮，防重复点击
+  const [syncing, setSyncing] = useState(false);
+  // 屏蔽规则（契约 §2.5 + M4 修订）：全局与项目级分别持有，展示层过滤取并集；列表过滤已由服务端完成
+  const [globalIgnore, setGlobalIgnore] = useState<string[]>([]);
+  const [projectIgnore, setProjectIgnore] = useState<string[]>([]);
+  // 屏蔽规则弹窗（非 null = 打开；prefill 为行级「屏蔽此文件模式…」预填）
+  const [ignoreOpen, setIgnoreOpen] = useState<{ prefill: string } | null>(null);
+  // ---- 浏览模式（review-mode P0 §3.4）：全仓路径列表、会话级目录折叠、只读文件 ----
+  const [sideMode, setSideMode] = useState<GitSideMode>('changes');
+  const [browseFiles, setBrowseFiles] = useState<string[] | null>(null);
+  const [browseListLoading, setBrowseListLoading] = useState(false);
+  const [browseListError, setBrowseListError] = useState('');
+  const [browseCollapsed, setBrowseCollapsed] = useState<Set<string>>(new Set());
+  const [browseFile, setBrowseFile] = useState<BrowseFile | null>(null);
+  const browseListSeqRef = useRef(0);
+  const browseFileSeqRef = useRef(0);
+  // 工具栏 / 文件行 / 目录的溢出菜单与弹窗
+  const [toolMenu, setToolMenu] = useState(false);
+  const [fileMenu, setFileMenu] = useState<string | null>(null);
+  const [dirMenu, setDirMenu] = useState<string | null>(null);
+  const [cascade, setCascade] = useState<CascadePlan | null>(null);
+  const [discard, setDiscard] = useState<DiscardTarget | null>(null);
+  const [closingConfirm, setClosingConfirm] = useState(false);
 
   const loadAnnotations = async () => {
+    const gen = genRef.current;
     try {
       const r = await api.listAnnotations(taskID);
+      if (!isCurrent(gen)) return;
       setAnnotations(r.annotations);
       setCapability(r.submitCapability);
     } catch {
@@ -268,50 +207,188 @@ export function GitPanel({
     }
   };
 
-  const loadStatus = async () => {
-    setRefreshing(true);
+  const loadHumanOps = async () => {
+    const gen = genRef.current;
     try {
-      const s = await api.gitStatus(taskID);
-      setStatus(s);
-      setLoadError('');
-      // 保留刷新后仍存在的选中项；新出现的文件跟随「全选」语义
-      setSelected((prev) =>
-        prev === null ? null : new Set(s.files.filter((f) => prev.has(f.path)).map((f) => f.path)),
-      );
-      // 选中视图已消失时清掉 diff 视图（按三元组核对：路径 + 来源组）。
-      // F11：清除前必须过同一离开事务（flush + 等待在途写），否则 debounce 内最新文本静默丢失；
-      // 阻塞未解决时保留视图（status 照更新），由冲突横幅引导用户处理。
-      const cur = selFileRef.current;
-      if (cur) {
-        const stillThere = listFileRows(s.files).some(
-          (row) =>
-            row.ref === cur.ref && row.untracked === cur.untracked && row.path === cur.path,
-        );
-        if (!stillThere) {
-          const guardOk = leaveGuard.current ? await leaveGuard.current() : true;
-          if (guardOk) {
-            // X5：先同步清 ref 再清 state——消失检查不得因残留引用重复消费旧条目
-            selFileRef.current = null;
-            setSelFile(null);
-            setDiff(null);
-          }
-        }
-      }
-    } catch (err) {
-      setLoadError(err instanceof ApiError ? err.message : '加载 git 状态失败');
-    } finally {
-      setRefreshing(false);
+      const r = await api.gitHumanOps(taskID);
+      if (!isCurrent(gen)) return;
+      setHumanOps(r.ops);
+    } catch {
+      /* 人类改动明细失败不阻断 git 面板 */
     }
   };
 
-  // 面板激活时加载一次；不做自动轮询，避免打断勾选与 diff 阅读
+  const loadIgnore = async () => {
+    const gen = genRef.current;
+    try {
+      const g = await api.getGlobalReviewIgnore();
+      const p = projectID ? await api.getReviewIgnore(projectID) : null;
+      if (!isCurrent(gen)) return;
+      setGlobalIgnore(g.patterns);
+      setProjectIgnore(p?.patterns ?? []);
+    } catch {
+      /* 屏蔽规则失败不阻断 git 面板 */
+    }
+  };
+
+  /** 单文件 diff 请求（不经离开守卫）：新请求使旧响应失效，loading 由最新请求清理。 */
+  const requestDiff = async (path: string) => {
+    const reqID = ++diffReqSeq.current;
+    selFileRef.current = path;
+    setSelFile(path);
+    setDiff(null);
+    setPendingDiff(null);
+    setDiffError('');
+    setDiffLoading(true);
+    try {
+      const result = await api.gitDiff(taskID, path, viewRef.current);
+      if (reqID !== diffReqSeq.current) return;
+      setDiff(result);
+    } catch (err) {
+      if (reqID !== diffReqSeq.current) return;
+      setDiffError(err instanceof ApiError ? err.message : '加载 diff 失败');
+    } finally {
+      if (reqID === diffReqSeq.current) setDiffLoading(false);
+    }
+  };
+
+  /** 清空选中与 diff：同时使在途 diff 请求失效（否则旧视图响应会写入隐藏块）。 */
+  const clearSelection = () => {
+    diffReqSeq.current++;
+    selFileRef.current = null;
+    setSelFile(null);
+    setDiff(null);
+    setPendingDiff(null);
+    setDiffError('');
+    setDiffLoading(false);
+  };
+
+  const openDiff = async (path: string) => {
+    const gen = genRef.current;
+    // 编辑模式离开守卫：flush 并等待在途写；冲突阻塞未解决时拒绝切换（D5 前端写协议）
+    if (leaveGuard.current && !(await leaveGuard.current())) return;
+    if (!isCurrent(gen)) return;
+    await requestDiff(path);
+  };
+
+  const loadStatus = async (silent = false) => {
+    if (!silent) setRefreshing(true);
+    const seq = ++statusSeqRef.current;
+    try {
+      const s = await api.gitStatus(taskID, viewRef.current);
+      if (seq !== statusSeqRef.current) return;
+      setStatus(s);
+      setMasterAvailable(s.masterAvailable);
+      setLoadError('');
+      void loadHumanOps();
+      // 选中文件已消失时清掉 diff 视图。F11：清除前必须过同一离开事务（flush + 等待在途写），
+      // 否则 debounce 内最新文本静默丢失；阻塞未解决时保留视图，由冲突横幅引导用户处理。
+      const cur = selFileRef.current;
+      if (cur && !s.files.some((f) => f.path === cur)) {
+        const guardOk = leaveGuard.current ? await leaveGuard.current() : true;
+        if (guardOk && seq === statusSeqRef.current) clearSelection();
+      }
+      // 阅读现场恢复（契约 §6）：首次成功加载后消费一次；选中文件仍在当前视图列表才恢复并打开
+      const pending = pendingRestoreRef.current;
+      if (pending) {
+        pendingRestoreRef.current = null;
+        setUiRestored(true);
+        if (pending.selectedPath && s.files.some((f) => f.path === pending.selectedPath)) {
+          void requestDiff(pending.selectedPath);
+        }
+      }
+    } catch (err) {
+      if (seq !== statusSeqRef.current) return;
+      if (viewRef.current === 'master' && err instanceof ApiError && err.code === 'invalid_state') {
+        // 基线不可解析：缓存为不可用并回落任务变更（选中与 diff 原样保留，由调用方按视图重取）
+        setMasterAvailable(false);
+        viewRef.current = 'task';
+        setView('task');
+        await loadStatus(silent);
+        return;
+      }
+      setLoadError(err instanceof ApiError ? err.message : '加载 git 状态失败');
+    } finally {
+      if (!silent && seq === statusSeqRef.current) setRefreshing(false);
+    }
+  };
+
+  // 任务/项目代际切换（P1-5）：递增代际并使所有在途序号失效，清空任务级状态；
+  // 读取该任务的阅读现场作为待恢复态（恢复前不写回）。须先于激活加载声明。
+  useEffect(() => {
+    genRef.current += 1;
+    statusSeqRef.current += 1;
+    browseListSeqRef.current += 1;
+    browseFileSeqRef.current += 1;
+    diffReqSeq.current += 1;
+    selFileRef.current = null;
+    setSelFile(null);
+    setDiff(null);
+    setPendingDiff(null);
+    setDiffError('');
+    setDiffLoading(false);
+    setStatus(null);
+    setLoadError('');
+    setRefreshing(false);
+    setMasterAvailable(true);
+    setOpError('');
+    setOpResult('');
+    setAnnotations([]);
+    setCapability({ state: 'unknown', reason: '' });
+    setHighlightIDs(new Set());
+    setHumanOps([]);
+    setHumanOpsModal(null);
+    setSyncing(false);
+    setGlobalIgnore([]);
+    setProjectIgnore([]);
+    setIgnoreOpen(null);
+    setCascade(null);
+    setDiscard(null);
+    setClosingConfirm(false);
+    setFileMenu(null);
+    setDirMenu(null);
+    setToolMenu(false);
+    setBrowseFiles(null);
+    setBrowseListLoading(false);
+    setBrowseListError('');
+    setBrowseFile(null);
+    setSideMode('changes');
+
+    const saved = readReviewUi(taskID);
+    pendingRestoreRef.current = saved;
+    setUiRestored(false);
+    viewRef.current = saved.view;
+    setView(saved.view);
+    setFilter(saved.filter);
+    setCollapsedDirs(new Set(saved.collapsedDirs));
+    setBrowseCollapsed(new Set(saved.browseCollapsedDirs));
+  }, [taskID, projectID]);
+
+  // 面板激活时加载一次；不做自动轮询，避免打断阅读
   useEffect(() => {
     if (active) {
       void loadStatus();
       void loadAnnotations();
+      void loadIgnore();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, taskID]);
+  }, [active, taskID, projectID]);
+
+  // 阅读现场防抖写入（契约 §6）：恢复完成后（含恢复本身触发的一次写回，用于清除已消失的选中），
+  // 任一值变化 300ms 内只写最后一次
+  useEffect(() => {
+    if (!uiRestored) return;
+    const timer = setTimeout(() => {
+      writeReviewUi(taskID, {
+        view,
+        filter,
+        selectedPath: selFile,
+        collapsedDirs: [...collapsedDirs],
+        browseCollapsedDirs: [...browseCollapsed],
+      });
+    }, REVIEW_UI_WRITE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [uiRestored, taskID, view, filter, selFile, collapsedDirs, browseCollapsed]);
 
   // 用户主动操作上报（idle-reminder-user-activity D4）：在区域容器捕获阶段集中监听，
   // 嵌套组件（ReviewPanel/DiffViewer）手势天然复用同一入口；自动加载/刷新请求与
@@ -393,370 +470,413 @@ export function GitPanel({
     };
   }, [taskID]);
 
-  const allPaths = useMemo(() => (status?.files ?? []).map((f) => f.path), [status]);
-  const effective = useMemo(
-    () => (selected === null ? new Set(allPaths) : selected),
-    [selected, allPaths],
-  );
-
-  const toggle = (path: string) => {
-    const next = new Set(effective);
-    if (next.has(path)) next.delete(path);
-    else next.add(path);
-    setSelected(next);
-  };
-
-  const openDiff = async (
-    path: string,
-    ref: string,
-    untracked: boolean,
-    opts?: { focus?: boolean },
-  ) => {
-    // 编辑模式离开守卫：flush 并等待在途写；冲突阻塞未解决时拒绝切换（D5 前端写协议）
-    if (leaveGuard.current && !(await leaveGuard.current())) return;
-    // 焦点更新在守卫通过之后（评审 W7：拒绝切换不得改焦点）；刷新路径（focus:false）不改变焦点
-    if (opts?.focus !== false && view === 'branch') setBranchFocus('uncommitted');
-    // 乱序防护（I2）：快速切换文件时，晚到的旧响应不得覆盖最新选中文件的 diff 状态
+  /** 退出编辑模式前刷新当前视图的原始 diff（F3：查看模式与批注快照不得停留在编辑前内容）。
+   *  走 gitDiff 端点拿原始侧内容，MUST NOT 用编辑 GET 的规范化文本替代。失败抛错由调用方决定。 */
+  const refreshDiff = async () => {
+    const gen = genRef.current;
+    const cur = selFileRef.current;
+    if (!cur) return;
+    // 同 openDiff：本请求是最新序号时由它负责清理 loading（它可能接管了在途的 openDiff）
     const reqID = ++diffReqSeq.current;
-    // ref 与 setState 同步更新（同 X4 模式：loadStatus 的消失检查依赖 ref，渲染提交时机不定）
-    const nextSel = { path, ref, untracked };
-    selFileRef.current = nextSel;
-    setSelFile(nextSel);
-    setDiff(null);
-    setDiffError('');
-    setDiffLoading(true);
     try {
-      const result = await api.gitDiff(taskID, ref, path, untracked);
-      if (reqID !== diffReqSeq.current) return;
+      const result = await api.gitDiff(taskID, cur, viewRef.current);
+      if (reqID !== diffReqSeq.current || !isCurrent(gen)) return;
       setDiff(result);
-    } catch (err) {
-      if (reqID !== diffReqSeq.current) return;
-      setDiffError(err instanceof ApiError ? err.message : '加载 diff 失败');
+      setPendingDiff(null);
     } finally {
       if (reqID === diffReqSeq.current) setDiffLoading(false);
     }
   };
+
+  /** 审阅标记后的状态刷新（契约 §3.1/§3.2）：文件列表 + 当前已打开 diff 的 reviewState/fingerprint。 */
+  const refreshReview = async () => {
+    const gen = genRef.current;
+    await loadStatus();
+    if (!isCurrent(gen)) return;
+    if (selFileRef.current) {
+      try {
+        await refreshDiff();
+      } catch (err) {
+        if (isCurrent(gen)) setOpError(err instanceof ApiError ? err.message : '刷新 diff 失败');
+      }
+    }
+  };
+
+  /** diff 头部「标记已审」（契约 §3.2）：reviewed 态取消；其余态盖章并携带打开时的 fingerprint，409 刷新并提示。 */
+  const toggleReviewed = async (scope: ReviewScope, path: string, d: GitDiffResult) => {
+    const gen = genRef.current;
+    setOpError('');
+    try {
+      if (d.reviewState === 'reviewed') await api.gitUnmarkReviewed(taskID, scope, path);
+      else await api.gitMarkReviewed(taskID, scope, path, d.fingerprint);
+    } catch (err) {
+      if (!isCurrent(gen)) return;
+      if (err instanceof ApiError && err.status === 409) {
+        setOpError('文件已变更，请重审');
+        await refreshReview();
+      } else {
+        setOpError(err instanceof ApiError ? err.message : '标记失败');
+      }
+      return;
+    }
+    if (!isCurrent(gen)) return;
+    await refreshReview();
+  };
+
+  /** 行首审阅圆圈（契约 §3.1）：未审态打开文件（不盖章）；已审/需重审态取消标记。 */
+  const onReviewDot = async (path: string, reviewState: GitFileEntry['reviewState']) => {
+    if (reviewState === 'unreviewed') {
+      void openDiff(path);
+      return;
+    }
+    const gen = genRef.current;
+    setOpError('');
+    try {
+      await api.gitUnmarkReviewed(taskID, viewRef.current, path);
+    } catch (err) {
+      if (isCurrent(gen)) setOpError(err instanceof ApiError ? err.message : '取消标记失败');
+      return;
+    }
+    if (!isCurrent(gen)) return;
+    await refreshReview();
+  };
+
+  /** 目录级联确认后执行（契约 §3.3）：outdated 由服务端跳过。 */
+  const confirmCascade = async () => {
+    const plan = cascade;
+    if (!plan) return;
+    const gen = genRef.current;
+    setCascade(null);
+    setOpError('');
+    try {
+      if (plan.targets.length > 0) await api.gitBatchMarkReviewed(taskID, plan.scope, plan.targets);
+    } catch (err) {
+      if (isCurrent(gen)) setOpError(err instanceof ApiError ? err.message : '批量标记失败');
+    }
+    if (!isCurrent(gen)) return;
+    await refreshReview();
+  };
+
+  /** agentBusy true→false 边沿的静默刷新（契约 §3.6）：status 静默刷新；当前 diff 内容或指纹变化时
+   *  暂存为待应用（不替换编辑器，避免打断编辑态）。 */
+  const silentRefresh = async () => {
+    const gen = genRef.current;
+    await loadStatus(true);
+    const cur = selFileRef.current;
+    if (!cur || !isCurrent(gen)) return;
+    // 静默请求接管最新序号：原始 openDiff 的响应被丢弃，loading 由本请求在 finally 中清理（同 openDiff 规则）
+    const reqID = ++diffReqSeq.current;
+    try {
+      const fresh = await api.gitDiff(taskID, cur, viewRef.current);
+      if (reqID === diffReqSeq.current && isCurrent(gen)) {
+        setDiffError('');
+        if (diff && fresh.fingerprint !== diff.fingerprint) {
+          setPendingDiff(fresh);
+        } else {
+          setDiff(fresh);
+          setPendingDiff(null);
+        }
+      }
+    } catch (err) {
+      // 无 diff 可展示时必须给出错误，不能停在空白；已有 diff 时静默失败不打断当前视图
+      if (reqID === diffReqSeq.current && isCurrent(gen) && !diff) {
+        setDiffError(err instanceof ApiError ? err.message : '加载 diff 失败');
+      }
+    } finally {
+      if (reqID === diffReqSeq.current) setDiffLoading(false);
+    }
+  };
+
+  const prevBusyRef = useRef(agentBusy);
+  useEffect(() => {
+    const wasBusy = prevBusyRef.current;
+    prevBusyRef.current = agentBusy;
+    if (!wasBusy || agentBusy || !active) return;
+    void silentRefresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentBusy]);
+
+  /** 视图切换（契约 §2.1）：离开当前 diff 视图需通过编辑离开守卫（拒绝则停留）；
+   *  列表按新视图重取，选中文件仍在则以新作用域重取 diff，否则清空。 */
+  const switchView = async (next: ReviewScope) => {
+    if (next === viewRef.current) return;
+    const gen = genRef.current;
+    if (leaveGuard.current && !(await leaveGuard.current())) return;
+    if (!isCurrent(gen)) return;
+    viewRef.current = next;
+    setView(next);
+    await loadStatus();
+    if (isCurrent(gen) && selFileRef.current) await requestDiff(selFileRef.current);
+  };
+
+  const toggleDir = (key: string) => setCollapsedDirs((prev) => toggledSet(prev, key));
+
+  /** 全仓路径列表（浏览模式）：只读，不触碰变更视图状态；序号防乱序，失败保留上次列表并提示。 */
+  const loadBrowseFiles = async () => {
+    const seq = ++browseListSeqRef.current;
+    setBrowseListLoading(true);
+    try {
+      const r = await api.gitFiles(taskID);
+      if (seq !== browseListSeqRef.current) return;
+      setBrowseFiles(r.files.map((f) => f.path));
+      setBrowseListError('');
+    } catch (err) {
+      if (seq !== browseListSeqRef.current) return;
+      setBrowseListError(err instanceof ApiError ? err.message : '加载文件列表失败');
+    } finally {
+      if (seq === browseListSeqRef.current) setBrowseListLoading(false);
+    }
+  };
+
+  /** 侧栏模式切换（§3.4）：仅切换可见性，变更视图的选中/diff/编辑会话原样保留；
+   *  进入浏览时重拉全仓列表。不经编辑离开守卫——浏览不写回。 */
+  const switchSideMode = (next: GitSideMode) => {
+    if (next === sideMode) return;
+    setSideMode(next);
+    if (next === 'browse') void loadBrowseFiles();
+  };
+
+  /** 浏览打开只读文件：读取 git/file；editable=false 的拒绝语义降级为占位，不报错、不阻断树浏览。 */
+  const openBrowseFile = async (path: string) => {
+    const seq = ++browseFileSeqRef.current;
+    setBrowseFile({ path, state: 'loading' });
+    try {
+      const r = await api.gitFileRead(taskID, path);
+      if (seq !== browseFileSeqRef.current) return;
+      setBrowseFile(
+        r.editable
+          ? { path, state: 'ready', content: r.content }
+          : { path, state: 'unavailable', reason: r.reason },
+      );
+    } catch (err) {
+      if (seq !== browseFileSeqRef.current) return;
+      setBrowseFile({
+        path,
+        state: 'unavailable',
+        reason: err instanceof ApiError ? err.message : '读取文件失败',
+      });
+    }
+  };
+
+  /** 工具栏刷新：浏览模式重拉全仓列表；变更模式重拉列表、人类改动与当前 diff。 */
+  const refreshAll = async () => {
+    if (sideMode === 'browse') {
+      await loadBrowseFiles();
+      return;
+    }
+    await refreshReview();
+  };
+
+  const pushRemote = async () => {
+    if (pushing) return;
+    const gen = genRef.current;
+    setPushing(true);
+    setOpError('');
+    setOpResult('');
+    try {
+      await api.gitPush(taskID);
+      if (!isCurrent(gen)) return;
+      setOpResult('推送完成');
+      await loadStatus();
+    } catch (err) {
+      if (isCurrent(gen)) setOpError(err instanceof ApiError ? err.message : '推送失败');
+    } finally {
+      if (isCurrent(gen)) setPushing(false);
+    }
+  };
+
+  const confirmDiscard = async () => {
+    const target = discard;
+    if (!target) return;
+    const gen = genRef.current;
+    setDiscard(null);
+    setOpError('');
+    try {
+      await api.gitDiscard(taskID, target.path, viewRef.current);
+    } catch (err) {
+      if (isCurrent(gen)) setOpError(err instanceof ApiError ? err.message : '撤销失败');
+      return;
+    }
+    if (!isCurrent(gen)) return;
+    await loadAnnotations();
+    await refreshReview();
+  };
+
+  /** 「同步给 AI」（契约 §5.4）：在途期间禁用；创建响应后按 submission 状态给出结果文案，
+   *  失败可重试；成功后重新拉取人类改动（提示条以服务端列表为准）。 */
+  const syncHumanOps = async () => {
+    const gen = genRef.current;
+    setSyncing(true);
+    setOpError('');
+    setOpResult('');
+    try {
+      const sub = await api.createSubmission(taskID, [], '', 'human_ops');
+      if (!isCurrent(gen)) return;
+      setOpResult(SYNC_SUBMIT_TEXT[sub.status]);
+      await loadHumanOps();
+    } catch (err) {
+      if (!isCurrent(gen)) return;
+      setOpError(`同步失败，可重试：${err instanceof ApiError ? err.message : '未知错误'}`);
+    } finally {
+      if (isCurrent(gen)) setSyncing(false);
+    }
+  };
+
+  const ignoreHumanOps = async () => {
+    const gen = genRef.current;
+    setHumanOpsModal(null);
+    setOpError('');
+    try {
+      await api.gitClearHumanOps(taskID);
+      if (isCurrent(gen)) setHumanOps([]);
+    } catch (err) {
+      if (isCurrent(gen)) setOpError(err instanceof ApiError ? err.message : '忽略失败');
+    }
+  };
+
+  const sendCommitNotice = async () => {
+    const gen = genRef.current;
+    setClosingConfirm(false);
+    setOpError('');
+    setOpResult('');
+    try {
+      await api.createSubmission(taskID, [], COMMIT_NOTICE, 'commit');
+      if (isCurrent(gen)) setOpResult('已通知 AI 提交');
+    } catch (err) {
+      if (isCurrent(gen)) setOpError(err instanceof ApiError ? err.message : '通知失败');
+    }
+  };
+
+  const openIgnore = (prefill?: string) => {
+    setFileMenu(null);
+    setToolMenu(false);
+    setIgnoreOpen({ prefill: prefill ?? '' });
+  };
+
+  // 文件列表：每路径唯一一行（契约 §2.4.1），按 UTF-8 字节序排列；列表屏蔽由服务端完成
+  const allRows = useMemo(
+    () => [...(status?.files ?? [])].sort((a, b) => compareBytewise(a.path, b.path)),
+    [status],
+  );
+  const reviewedCount = allRows.filter((r) => r.reviewState === 'reviewed').length;
+  const rows = useMemo(
+    () => (filter === 'pending' ? allRows.filter((r) => isPending(r.reviewState)) : allRows),
+    [allRows, filter],
+  );
+  const treeItems = useMemo(() => buildFileTree(rows), [rows]);
+  const browseTree = useMemo(
+    () => buildFileTree((browseFiles ?? []).map((path) => ({ path }))),
+    [browseFiles],
+  );
+  // 屏蔽的展示层过滤（契约 §2.5.1）：命中规则的文件批注不进入批注面板、角标与收尾统计；DB 记录不动。
+  // DiffViewer 收全部批注（直接访问被屏蔽文件时仍可见其标记，diff 端点本身不过滤）。
+  const ignoreRules = useMemo(
+    () => [...new Set([...globalIgnore, ...projectIgnore])],
+    [globalIgnore, projectIgnore],
+  );
+  const visibleAnnotations = useMemo(
+    () => annotations.filter((a) => !isReviewIgnored(ignoreRules, a.path)),
+    [annotations, ignoreRules],
+  );
+  const annCountByPath = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const a of visibleAnnotations) m.set(a.path, (m.get(a.path) ?? 0) + 1);
+    return m;
+  }, [visibleAnnotations]);
+  // 收尾条（契约 §5.5）：当前视图全部已审、无 outdated、无未提交批注；空列表不触发
+  const outdatedCount = allRows.filter((r) => r.reviewState === 'outdated').length;
+  const closingReady =
+    allRows.length > 0 &&
+    reviewedCount === allRows.length &&
+    outdatedCount === 0 &&
+    visibleAnnotations.length === 0;
+
+  const editIO = useMemo(
+    () =>
+      selFile
+        ? {
+            read: () => api.gitFileRead(taskID, selFile),
+            write: async (input: Parameters<typeof api.gitFileWrite>[1]) => {
+              const gen = genRef.current;
+              const r = await api.gitFileWrite(taskID, input);
+              // 写回成功即刷新人类改动计数（契约 §5.4）：仅更新 ops 列表，不重取 diff、不改 editIO 引用；
+              // 刷新失败不影响写回结果，且回包须仍属当前代际
+              void api.gitHumanOps(taskID).then(
+                (o) => {
+                  if (isCurrent(gen)) setHumanOps(o.ops);
+                },
+                () => {},
+              );
+              return r;
+            },
+          }
+        : undefined,
+    [taskID, selFile],
+  );
 
   const createAnnotation = async (input: AnnotationCreateInput) => {
     await api.createAnnotation(taskID, input);
     await loadAnnotations();
   };
 
-  /** 退出编辑模式前刷新当前视图的原始 diff（F3：查看模式与批注快照不得停留在编辑前内容）。
-   *  走 gitDiff 端点拿八字段原始侧内容，MUST NOT 用编辑 GET 的规范化文本替代。失败抛错由调用方决定。 */
-  const refreshDiff = async () => {
-    const cur = selFile;
-    if (!cur) return;
-    const reqID = ++diffReqSeq.current;
-    const result = await api.gitDiff(taskID, cur.ref, cur.path, cur.untracked);
-    if (reqID !== diffReqSeq.current) return;
-    setDiff(result);
-  };
-
-  /** branch 列表拉取（D8 序号模型）：base 取当前 baseAppliedRef（Y6：调用方读「当下」意图）；
-   *  分配新全局序号并更新 latestListSeq；响应写入条件 = generation 一致 且 seq 为最新列表序号
-   *  ——不满足（含成功与失败）一律丢弃且不改变当前错误状态/重载标志；失败（满足条件）置
-   *  stale + 手动重载入口，MUST NOT 自动重试。commit 触发的重载同样经过本函数的该条件。 */
-  const loadBranchList = async () => {
-    const base = baseAppliedRef.current;
-    if (base === '') return; // 空值零请求
-    const seq = ++requestSeqRef.current;
-    latestListSeqRef.current = seq;
-    const gen = generationRef.current;
-    setBranchListLoading(true);
-    try {
-      const r = await api.gitBranchDiffFiles(taskID, base);
-      if (gen !== generationRef.current || seq !== latestListSeqRef.current) return;
-      // ref 与 setState 同步更新（X4：openBranchDiff 的 path 校验依赖 ref；渲染提交时机不定）
-      branchFilesRef.current = r.files;
-      setBranchFiles(r.files);
-      setBranchListError('');
-      setBranchListStale(false);
-      // 列表重载后已选已提交路径消失：清空其选中与 diff 视图（与 base 变更清空语义一致，
-      // 清齐 error/stale/loading——评审 Z1：在途文件响应会被选中检查丢弃，loading 须就地清掉），
-      // MUST NOT 报错
-      const cur = committedSelRef.current;
-      if (cur && !r.files.some((f) => f.path === cur.path)) {
-        committedSelRef.current = null;
-        setCommittedSel(null);
-        setCommittedDiff(null);
-        setCommittedDiffError('');
-        setCommittedDiffStale(false);
-        setCommittedDiffLoading(false);
-      }
-    } catch (err) {
-      if (gen !== generationRef.current || seq !== latestListSeqRef.current) return;
-      setBranchListStale(true);
-      setBranchListError(err instanceof ApiError ? err.message : '加载分支对比列表失败');
-    } finally {
-      if (gen === generationRef.current && seq === latestListSeqRef.current) {
-        setBranchListLoading(false);
-      }
-    }
-  };
-
-  /** 已提交单文件 diff：捕获 (base, generation, seq, path) 全身份；写入条件 = generation 一致
-   *  且 seq 为最新文件序号 且 当前选中仍为该已提交条目（base+generation+path 全匹配，
-   *  tasks 6.5——文件请求与列表请求互不使对方失效）。 */
-  const openBranchDiff = async (path: string, opts?: { focus?: boolean }) => {
-    const base = baseApplied;
-    if (base === '') return;
-    // 捕获请求意图（X1）：leave guard 等待期间 base/generation 可能被并发变更
-    const intentGeneration = generationRef.current;
-    // X2：仅用户点击路径执行编辑离开守卫——刷新/重试（focus:false）不被无关会话阻塞
-    if (opts?.focus !== false && leaveGuard.current && !(await leaveGuard.current())) return;
-    // guard 等待后意图失效（base/generation 已变）或 path 已不在当前已提交列表 → 丢弃返回
-    if (
-      baseApplied !== base ||
-      generationRef.current !== intentGeneration ||
-      !branchFilesRef.current?.some((f) => f.path === path)
-    ) {
-      return;
-    }
-    // 焦点更新在守卫与意图校验通过之后（评审 W7）；刷新路径（focus:false）不改变焦点
-    if (opts?.focus !== false) setBranchFocus('committed');
-    const seq = ++requestSeqRef.current;
-    latestFileSeqRef.current = seq;
-    const gen = generationRef.current;
-    // ref 与 setState 同步更新（响应写入条件依赖 ref；渲染提交可能晚于快速响应）
-    const nextSel = { path, base, generation: gen };
-    committedSelRef.current = nextSel;
-    setCommittedSel(nextSel);
-    setCommittedDiff(null);
-    setCommittedDiffError('');
-    setCommittedDiffStale(false);
-    setCommittedDiffLoading(true);
-    const matches = () =>
-      // Y2：当前焦点必须是已提交块——焦点切至未提交后，旧已提交响应一律丢弃
-      branchFocusRef.current === 'committed' &&
-      gen === generationRef.current &&
-      seq === latestFileSeqRef.current &&
-      committedSelRef.current?.path === path &&
-      committedSelRef.current?.base === base &&
-      committedSelRef.current?.generation === gen;
-    try {
-      const r = await api.gitBranchDiffFile(taskID, base, path);
-      if (!matches()) return;
-      setCommittedDiff(r);
-    } catch (err) {
-      if (!matches()) return;
-      setCommittedDiffStale(true);
-      setCommittedDiffError(err instanceof ApiError ? err.message : '加载 diff 失败');
-    } finally {
-      if (matches()) setCommittedDiffLoading(false);
-    }
-  };
-
-  /** 已提交缓存失效转移（Y3/X1 共用）：generation 递增（在途旧响应失效丢弃）、清空已提交
-   *  列表/选中/diff/error/stale、置待拉取标记。base 变更与提交成功均触发。 */
-  const invalidateCommittedCache = () => {
-    generationRef.current += 1;
-    branchNeedsLoadRef.current = true;
-    // ref 与 setState 同步更新（X4，同 loadBranchList）
-    branchFilesRef.current = null;
-    setBranchFiles(null);
-    setBranchListError('');
-    setBranchListStale(false);
-    setBranchListLoading(false);
-    committedSelRef.current = null;
-    setCommittedSel(null);
-    setCommittedDiff(null);
-    setCommittedDiffError('');
-    setCommittedDiffStale(false);
-    setCommittedDiffLoading(false);
-  };
-
-  /** applied base 变化的同一状态转移（D8）：失效已提交缓存；
-   *  未提交状态（status/勾选/选中/diff/编辑会话）不受影响（tasks 6.4）。 */
-  const applyBranchBase = (next: string) => {
-    invalidateCommittedCache();
-    // ref 与 setState 同步更新（Y6：异步回调读完成时 base）
-    baseAppliedRef.current = next;
-    setBaseApplied(next);
-  };
-
-  /** base 输入生效（失焦或 Enter；输入过程零请求）：trim 后空值回落任务 base_ref 默认值。 */
-  const applyBaseInput = () => {
-    const trimmed = baseDraft.trim();
-    const next = trimmed !== '' ? trimmed : baseRef.trim();
-    setBaseDraft(next);
-    if (next === baseApplied) return;
-    applyBranchBase(next);
-  };
-
-  // baseRef prop（任务 base_ref）默认值同步：manual 首次手改置位后 prop 不再覆盖（D8）
-  useEffect(() => {
-    if (baseManual) return;
-    setBaseDraft(baseRef);
-    if (baseRef !== baseApplied) applyBranchBase(baseRef);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseRef]);
-
-  // branch 列表生命周期：仅 branch 视图消费待拉取标记（空值零请求）；重载/重试走显式调用
-  useEffect(() => {
-    if (view !== 'branch' || !branchNeedsLoadRef.current || baseApplied === '') return;
-    branchNeedsLoadRef.current = false;
-    void loadBranchList();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, baseApplied]);
-
-  /** 视图切换（D8）：视为离开当前 diff 视图——两个方向都执行编辑离开守卫，拒绝则停留；
-   *  两视图选中各自保留，切换本身不清空任何列表/选中。 */
-  const switchView = async (next: GitViewKind) => {
-    if (next === view) return;
-    if (leaveGuard.current) {
-      const ok = await leaveGuard.current();
-      if (!ok) return;
-    }
-    // ref 与 setState 同步更新（Y6：异步回调读完成时视图）
-    viewRef.current = next;
-    setView(next);
-  };
-
-  const toggleDir = (key: string) => {
-    setCollapsedDirs((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-
-  /** 工具栏刷新按视图分发（tasks 6.5 动作表）：branch = 重拉已提交列表 + 选中已提交条目 diff
-   *  + 既有 loadStatus（未提交状态为共享状态）；uncommitted 走既有 refreshAll 语义。 */
-  const refreshAll = async () => {
-    if (view === 'branch') {
-      const jobs: Promise<void>[] = [loadBranchList(), loadStatus()];
-      if (committedSelRef.current) {
-        // 刷新是数据操作：不改变 branch 视图焦点（评审 W6/W7）
-        jobs.push(openBranchDiff(committedSelRef.current.path, { focus: false }));
-      }
-      await Promise.all(jobs);
-      return;
-    }
-    await loadStatus();
-    try {
-      await refreshDiff();
-    } catch (err) {
-      setDiffError(err instanceof ApiError ? err.message : '刷新 diff 失败');
-    }
-  };
-
   const locateAnnotations = (ids: string[]) => {
     setHighlightIDs(new Set(ids));
   };
 
-  const commit = async () => {
-    if (committing || !message.trim() || effective.size === 0) return;
-    setCommitting(true);
-    setOpError('');
-    setOpResult('');
-    try {
-      // 选中全部等价于空 paths（提交全部改动）
-      const paths = effective.size === allPaths.length ? [] : [...effective];
-      await api.gitCommit(taskID, message.trim(), paths);
-      setMessage('');
-      setOpResult('提交完成');
-      // Y3/Y6：新提交改变 HEAD 对比基线——已提交列表缓存失效；重载决策读「完成时」的
-      // 视图与 base（ref），不用发起时闭包。重载经 loadBranchList 的 generation+latestListSeq
-      // 写入条件，不绕过。branch 视图下无选中，无需刷新已提交 diff。
-      invalidateCommittedCache();
-      if (viewRef.current === 'branch') {
-        branchNeedsLoadRef.current = false;
-        void loadBranchList();
-      }
-      await loadStatus();
-    } catch (err) {
-      setOpError(err instanceof ApiError ? err.message : '提交失败');
-    } finally {
-      setCommitting(false);
-    }
+  const applyPendingDiff = () => {
+    if (!pendingDiff) return;
+    setDiff(pendingDiff);
+    setPendingDiff(null);
   };
 
-  const push = async () => {
-    if (pushing) return;
-    setPushing(true);
-    setOpError('');
-    setOpResult('');
-    try {
-      await api.gitPush(taskID);
-      setOpResult('推送完成');
-      // tasks 6.5 动作表：push 成功两视图均刷新共享的未提交状态；
-      // 已提交列表与选中保持不变（commit/push 不改变 merge-base 差异）
-      await loadStatus();
-    } catch (err) {
-      setOpError(err instanceof ApiError ? err.message : '推送失败');
-    } finally {
-      setPushing(false);
-    }
-  };
+  const refreshDisabled = refreshing || browseListLoading;
+  const discardCount = discard ? annotations.filter((a) => a.path === discard.path).length : 0;
 
-  const rows = useMemo(
-    () => listFileRows(status?.files ?? [], view === 'branch' ? (branchFiles ?? []) : undefined),
-    [view, branchFiles, status],
+  /** diff 头部审阅按钮（契约 §3.2）：挂在 .git-diff-header 右端，不依赖 toolbar。 */
+  const renderReviewAction = (path: string, d: GitDiffResult) => (
+    <button
+      type="button"
+      className={`btn btn-small git-review-action git-review-action-${d.reviewState}`}
+      onClick={() => void toggleReviewed(viewRef.current, path, d)}
+    >
+      {d.reviewState === 'reviewed' ? '已审 ✓' : d.reviewState === 'outdated' ? '需重审' : '标记已审'}
+    </button>
   );
-  const treeItems = useMemo(() => buildFileTree(rows), [rows]);
 
-  const rowKeyOf = (row: FileRow) => `${row.path}\0${row.suffix}`;
-
-  const renderRow = (row: FileRow, depth: number, showDir: boolean) => {
-    // 高亮按视图 + 焦点类型（Y2）：同路径两类条目不得同时 active
-    const active = row.committed
-      ? view === 'branch' &&
-        branchFocus === 'committed' &&
-        committedSel?.path === row.path
-      : (view === 'uncommitted' || branchFocus === 'uncommitted') &&
-        selFile?.path === row.path &&
-        selFile.ref === row.ref &&
-        selFile.untracked === row.untracked;
-    // tasks 6.1 裁决 3：已提交条目无暂存状态，不套三色——中性色 + 「已提交」badge，
-    // 非颜色提示经 title/aria-label 保留
-    const statusText = row.status ? STATUS_LABELS[row.status] : row.committed ? '已提交' : '';
-    // D5：颜色非唯一状态信息——title/aria-label 附状态文本
-    const pathLabel = statusText ? `${row.path}（${statusText}）` : row.path;
-    // flat：文件名（主视觉）+ 目录路径（次要层级）两段式，目录段含末尾 '/'（如 src/），
-    // 根目录文件无目录段；tree：仅文件名——目录层级已由树节点表达（视觉 review 裁决），
-    // 完整路径仍经 title/aria-label 保留（D5 非视觉信息通道不变）
+  const renderRow = (row: GitFileEntry, depth: number, showDir: boolean) => {
+    const active = selFile === row.path;
     const slash = row.path.lastIndexOf('/');
     const name = slash === -1 ? row.path : row.path.slice(slash + 1);
     const dir = showDir && slash !== -1 ? row.path.slice(0, slash + 1) : '';
-    const pathClass = row.status
-      ? `git-file-path mono git-file-${row.status}`
-      : row.committed
-        ? 'git-file-path mono git-file-committed'
-        : 'git-file-path mono';
+    const annCount = annCountByPath.get(row.path) ?? 0;
     return (
       <div
-        key={rowKeyOf(row)}
+        key={row.path}
         className={active ? 'git-file git-file-active' : 'git-file'}
         style={{ paddingLeft: 12 + depth * 14 }}
       >
-        {/* commit 勾选作用于未提交条目（两视图一致，tasks 6.4）；已提交条目只读无勾选 */}
-        {!row.committed && (
-          <input
-            type="checkbox"
-            checked={effective.has(row.path)}
-            onChange={() => toggle(row.path)}
-            title="纳入本次提交"
-          />
-        )}
-        <span
-          className={pathClass}
-          title={pathLabel}
-          aria-label={pathLabel}
-          onClick={() => {
-            // 焦点更新发生在打开函数的 leave guard 通过之后（评审 W7/W6）：
-            // 点击路径设置焦点，guard 拒绝则焦点不变；刷新/重试路径不携带焦点意图
-            if (row.committed) void openBranchDiff(row.path);
-            else void openDiff(row.path, row.ref, row.untracked);
-          }}
+        <button
+          type="button"
+          className={`git-review-dot git-review-dot-${row.reviewState}`}
+          title={REVIEW_TITLE[row.reviewState]}
+          aria-label={`${REVIEW_TITLE[row.reviewState]}：${row.path}`}
+          onClick={() => void onReviewDot(row.path, row.reviewState)}
         >
+          {row.reviewState === 'reviewed' ? '✓' : row.reviewState === 'outdated' ? '●' : ''}
+        </button>
+        <span
+          className="git-file-path mono"
+          title={row.path}
+          aria-label={row.path}
+          onClick={() => void openDiff(row.path)}
+        >
+          <FileTypeIcon path={row.path} className="git-file-icon" />
           <span className="git-file-name">{name}</span>
           {dir !== '' && <span className="git-file-dir">{dir}</span>}
         </span>
-        {row.committed && (
-          <span className="git-file-badge" aria-hidden>
-            已提交
+        {annCount > 0 && (
+          <span className="git-file-ann" title={`未提交批注 ${annCount} 条`}>
+            💬{annCount}
           </span>
         )}
         {row.isBinary ? (
@@ -767,21 +887,58 @@ export function GitPanel({
             {row.deletions > 0 && <span className="stat-del">−{row.deletions}</span>}
           </span>
         )}
+        <span className={fileMenu === row.path ? 'git-tree-more-wrap git-tree-more-open' : 'git-tree-more-wrap'}>
+          <button
+            type="button"
+            className="git-tree-more"
+            aria-label={`${name} 更多操作`}
+            onClick={() => setFileMenu(fileMenu === row.path ? null : row.path)}
+          >
+            ⋯
+          </button>
+          {fileMenu === row.path && (
+            <div className="git-tree-menu">
+              {/* master 视图不渲染撤销（契约 M1.3：two-dot 基线 restore 会销毁任务在 merge-base 之上的改动） */}
+              {view !== 'master' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFileMenu(null);
+                    setDiscard({ path: row.path, committedAhead: row.committedAhead });
+                  }}
+                >
+                  撤销此文件的变更
+                </button>
+              )}
+              {projectID && (
+                <button type="button" onClick={() => openIgnore(ignorePrefill(row.path))}>
+                  屏蔽此文件模式…
+                </button>
+              )}
+            </div>
+          )}
+        </span>
       </div>
     );
   };
 
-  const renderTreeItems = (items: FileTreeItem[], depth: number): ReactNode[] => {
+  const renderTreeItems = (items: TreeItem<GitFileEntry>[], depth: number) => {
     const out: ReactNode[] = [];
     for (const item of items) {
       if (item.kind === 'dir') {
         const collapsed = collapsedDirs.has(item.key);
+        // 只读聚合：叶子即当前视图可见的文件行（已按屏蔽与待审筛选过滤），计数与圆圈状态同源
+        const leaves = collectRows(item.children);
+        const reviewed = leaves.filter((r) => r.reviewState === 'reviewed').length;
+        const outdated = leaves.some((r) => r.reviewState === 'outdated');
+        const plan = planCascade(leaves);
         out.push(
           <div
             key={item.key}
             className="git-tree-dir"
             style={{ paddingLeft: 12 + depth * 14 }}
             onClick={() => toggleDir(item.key)}
+            onMouseLeave={() => setDirMenu(null)}
             title={collapsed ? `展开 ${item.name}` : `折叠 ${item.name}`}
             aria-label={`${collapsed ? '展开' : '折叠'} 目录 ${item.name}`}
             aria-expanded={!collapsed}
@@ -789,7 +946,45 @@ export function GitPanel({
             <span className="git-tree-toggle" aria-hidden>
               {collapsed ? '▸' : '▾'}
             </span>
+            <FolderTreeIcon className="git-file-icon" />
+            {outdated && (
+              <span className="git-tree-outdated" aria-hidden>
+                ●
+              </span>
+            )}
             {item.name}
+            <span className="git-tree-count">{leaves.length} 个变更</span>
+            <span className="git-tree-reviewed">
+              已审 {reviewed}/{leaves.length}
+            </span>
+            {plan.targets.length > 0 && (
+              <span
+                className={dirMenu === item.key ? 'git-tree-more-wrap git-tree-more-open' : 'git-tree-more-wrap'}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  className="git-tree-more"
+                  aria-label={`${item.name} 更多操作`}
+                  onClick={() => setDirMenu(dirMenu === item.key ? null : item.key)}
+                >
+                  ⋯
+                </button>
+                {dirMenu === item.key && (
+                  <div className="git-tree-menu">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDirMenu(null);
+                        setCascade({ name: item.name, scope: viewRef.current, ...plan });
+                      }}
+                    >
+                      将该目录下 {plan.targets.length} 个未审文件标记为已审
+                    </button>
+                  </div>
+                )}
+              </span>
+            )}
           </div>,
         );
         if (!collapsed) out.push(...renderTreeItems(item.children, depth + 1));
@@ -801,108 +996,86 @@ export function GitPanel({
     return out;
   };
 
-  /** F10：editIO memo——按真实依赖（taskID + 当前视图路径）稳定引用，
-   *  避免 GitPanel 每次 render 产生新对象导致 DiffViewer 资格预取反复重启。 */
-  const editIO = useMemo(
-    () =>
-      selFile
-        ? {
-            read: () => api.gitFileRead(taskID, selFile.path),
-            write: (input: Parameters<typeof api.gitFileWrite>[1]) =>
-              api.gitFileWrite(taskID, input),
-          }
-        : undefined,
-    [taskID, selFile],
-  );
-
-  const refreshDisabled = branchListLoading || refreshing;
-
-  /** 未提交条目 diff 块（完整能力，uncommitted 视图与 branch 视图未提交焦点共用）。 */
-  const renderUncommittedDiff = (sel: { path: string; ref: string; untracked: boolean }) => (
-    <>
-      <div className="git-diff-header mono">
-        {sel.path}
-        {sel.ref && <span className="header-meta">（{sel.ref}）</span>}
-      </div>
-      {diffLoading && (
-        <div className="empty">
-          <span className="spinner spinner-inline" aria-hidden />
-          加载 diff…
-        </div>
-      )}
-      {diffError && <pre className="git-error mono">{diffError}</pre>}
-      {!diffLoading && !diffError && diff && (
-        <Suspense fallback={<div className="empty">加载 diff 视图…</div>}>
-          <DiffViewerLazy
-            // 三元组作为 key：切换目标文件即重建（编辑会话/批注手势随三元组隔离）
-            key={`uncommitted|${sel.path}|${sel.ref}|${sel.untracked ? 'u' : ''}`}
-            diff={diff}
-            path={sel.path}
-            sourceRef={sel.ref}
-            untracked={sel.untracked}
-            annotations={annotations}
-            agentBusy={agentBusy}
-            onCreateAnnotation={createAnnotation}
-            onLocateAnnotations={locateAnnotations}
-            onRegisterLeaveGuard={(fn) => {
-              leaveGuard.current = fn;
-            }}
-            onRefreshDiff={refreshDiff}
-            editIO={editIO}
-            editModePreferred={editModePreferred}
-            onEditModeChange={setEditModePreferred}
-            modeOverride={modeOverride}
-            onModeChange={setModeOverride}
-            wrapOverride={wrapOverride}
-            onWrapChange={setWrapOverride}
-          />
-        </Suspense>
-      )}
-    </>
-  );
-
-  /** 已提交条目 diff 块（只读门控：不传 annotations/批注回调/editIO/编辑资格刷新/离开守卫）。 */
-  const renderCommittedDiff = (sel: { path: string; base: string; generation: number }) => (
-    <>
-      <div className="git-diff-header mono">
-        {sel.path}
-        {sel.base && <span className="header-meta">（{sel.base}）</span>}
-      </div>
-      {committedDiffLoading && (
-        <div className="empty">
-          <span className="spinner spinner-inline" aria-hidden />
-          加载 diff…
-        </div>
-      )}
-      {committedDiffError && (
-        <div className="git-diff-retry">
-          <pre className="git-error mono">{committedDiffError}</pre>
-          {committedDiffStale && (
-            <button
-              type="button"
-              className="btn btn-small"
-              onClick={() => void openBranchDiff(sel.path, { focus: false })}
+  /** 浏览模式全仓树（§3.4）：只读，无圆圈/计数；目录折叠会话级（browseCollapsed，独立于变更树）。 */
+  const renderBrowseItems = (items: TreeItem<{ path: string }>[], depth: number): ReactNode[] => {
+    const out: ReactNode[] = [];
+    for (const item of items) {
+      if (item.kind === 'dir') {
+        const collapsed = browseCollapsed.has(item.key);
+        out.push(
+          <div
+            key={item.key}
+            className="git-tree-dir"
+            style={{ paddingLeft: 12 + depth * 14 }}
+            onClick={() => setBrowseCollapsed((prev) => toggledSet(prev, item.key))}
+            title={collapsed ? `展开 ${item.name}` : `折叠 ${item.name}`}
+            aria-label={`${collapsed ? '展开' : '折叠'} 目录 ${item.name}`}
+            aria-expanded={!collapsed}
+          >
+            <span className="git-tree-toggle" aria-hidden>
+              {collapsed ? '▸' : '▾'}
+            </span>
+            <FolderTreeIcon className="git-file-icon" />
+            {item.name}
+          </div>,
+        );
+        if (!collapsed) out.push(...renderBrowseItems(item.children, depth + 1));
+      } else {
+        const active = browseFile?.path === item.row.path;
+        out.push(
+          <div
+            key={item.key}
+            className={active ? 'git-file git-file-active' : 'git-file'}
+            style={{ paddingLeft: 12 + depth * 14 }}
+          >
+            <span
+              className="git-file-path mono"
+              title={item.row.path}
+              aria-label={item.row.path}
+              onClick={() => void openBrowseFile(item.row.path)}
             >
-              重试
-            </button>
-          )}
+              <FileTypeIcon path={item.row.path} className="git-file-icon" />
+              <span className="git-file-name">{item.name}</span>
+            </span>
+          </div>,
+        );
+      }
+    }
+    return out;
+  };
+
+  /** 浏览模式主区只读文件（§3.4）：顶部 ← 返回（回到变更模式并保留其选中/编辑态）。 */
+  const renderBrowseFile = () => {
+    if (!browseFile) return <div className="empty">点击左侧文件以只读方式查看。</div>;
+    return (
+      <>
+        <div className="git-diff-header mono">
+          <button type="button" className="btn btn-small btn-ghost" onClick={() => switchSideMode('changes')}>
+            ← 返回
+          </button>
+          {browseFile.path}
+          <span className="header-meta">只读</span>
         </div>
-      )}
-      {!committedDiffLoading && !committedDiffError && committedDiff && (
-        <Suspense fallback={<div className="empty">加载 diff 视图…</div>}>
-          <DiffViewerLazy
-            key={`branch|${sel.base}|${sel.generation}|${sel.path}`}
-            diff={committedDiff}
-            path={sel.path}
-            modeOverride={modeOverride}
-            onModeChange={setModeOverride}
-            wrapOverride={wrapOverride}
-            onWrapChange={setWrapOverride}
-          />
-        </Suspense>
-      )}
-    </>
-  );
+        {browseFile.state === 'loading' && (
+          <div className="empty">
+            <span className="spinner spinner-inline" aria-hidden />
+            加载文件…
+          </div>
+        )}
+        {browseFile.state === 'unavailable' && (
+          <div className="empty">
+            <p className="mono">{browseFile.path}</p>
+            <p>{browseFile.reason}</p>
+          </div>
+        )}
+        {browseFile.state === 'ready' && (
+          <Suspense fallback={<div className="empty">加载文件视图…</div>}>
+            <ReadOnlyFileViewLazy key={browseFile.path} path={browseFile.path} content={browseFile.content} />
+          </Suspense>
+        )}
+      </>
+    );
+  };
 
   return (
     <div className="git-panel" ref={panelRef}>
@@ -936,9 +1109,28 @@ export function GitPanel({
               >
                 {refreshDisabled ? '刷新中…' : '刷新'}
               </button>
-              <button className="btn btn-small" disabled={pushing} onClick={() => void push()}>
-                {pushing ? '推送中…' : '推送'}
-              </button>
+              <span className="git-tree-more-wrap">
+                <button
+                  type="button"
+                  className="btn btn-small btn-ghost"
+                  aria-label="更多操作"
+                  onClick={() => setToolMenu((v) => !v)}
+                >
+                  ⋯
+                </button>
+                {toolMenu && (
+                  <div className="git-tree-menu git-tool-menu">
+                    <button type="button" disabled={pushing} onClick={() => { setToolMenu(false); void pushRemote(); }}>
+                      {pushing ? '推送中…' : '推送到远端'}
+                    </button>
+                    {projectID && (
+                      <button type="button" onClick={() => openIgnore()}>
+                        屏蔽规则…
+                      </button>
+                    )}
+                  </div>
+                )}
+              </span>
               {/* D6：收起入口仅 >1024px 桌面显示（堆叠态强制完整显示） */}
               {!narrow && (
                 <button
@@ -953,135 +1145,164 @@ export function GitPanel({
               )}
             </div>
 
-            <div className="git-view-tabs">
+            <div className="git-view-tabs git-mode-tabs">
               <button
                 type="button"
-                className={view === 'uncommitted' ? 'git-view-tab git-view-tab-active' : 'git-view-tab'}
-                onClick={() => void switchView('uncommitted')}
+                className={sideMode === 'changes' ? 'git-view-tab git-view-tab-active' : 'git-view-tab'}
+                onClick={() => switchSideMode('changes')}
               >
-                未提交变更
+                变更
               </button>
               <button
                 type="button"
-                className={view === 'branch' ? 'git-view-tab git-view-tab-active' : 'git-view-tab'}
-                onClick={() => void switchView('branch')}
+                className={sideMode === 'browse' ? 'git-view-tab git-view-tab-active' : 'git-view-tab'}
+                onClick={() => switchSideMode('browse')}
               >
-                分支对比
-              </button>
-              <span className="header-spacer" />
-              {/* D6：flat/tree 显式切换，默认 flat，会话内保留不持久化 */}
-              <button
-                type="button"
-                className="btn btn-small btn-ghost"
-                onClick={() => setListForm((f) => (f === 'flat' ? 'tree' : 'flat'))}
-              >
-                {listForm === 'flat' ? '目录树' : '列表'}
+                浏览
               </button>
             </div>
 
-            {view === 'branch' && (
-              <div className="git-base-ref">
-                <span>基础 ref</span>
-                <input
-                  className="input"
-                  value={baseDraft}
-                  placeholder={baseRef || '请输入基础 ref'}
-                  onChange={(e) => {
-                    setBaseManual(true);
-                    setBaseDraft(e.target.value);
-                  }}
-                  onBlur={applyBaseInput}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') applyBaseInput();
-                  }}
-                />
+            {sideMode === 'changes' && (
+              <>
+                <div className="git-view-tabs">
+                  {(['task', 'working', 'master'] as const).map((v) => {
+                    const unavailable = v === 'master' && !masterAvailable;
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        className={view === v ? 'git-view-tab git-view-tab-active' : 'git-view-tab'}
+                        disabled={unavailable}
+                        title={unavailable ? MASTER_UNAVAILABLE_TIP : undefined}
+                        onClick={() => void switchView(v)}
+                      >
+                        {VIEW_LABEL[v]}
+                      </button>
+                    );
+                  })}
+                  <span className="header-spacer" />
+                  {/* D6：flat/tree 显式切换，默认 flat，会话内保留不持久化 */}
+                  <button
+                    type="button"
+                    className="btn btn-small btn-ghost"
+                    onClick={() => setListForm((f) => (f === 'flat' ? 'tree' : 'flat'))}
+                  >
+                    {listForm === 'flat' ? '目录树' : '列表'}
+                  </button>
+                </div>
+                <div className="git-view-tabs">
+                  {(['all', 'pending'] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      className={filter === f ? 'git-view-tab git-view-tab-active' : 'git-view-tab'}
+                      onClick={() => setFilter(f)}
+                    >
+                      {f === 'all' ? '全部' : '待审'}
+                    </button>
+                  ))}
+                  <span className="header-spacer" />
+                  <span className="git-tree-reviewed">
+                    已审 {reviewedCount}/{allRows.length}
+                  </span>
+                </div>
+              </>
+            )}
+
+            {sideMode === 'changes' && view === 'master' && status?.masterAvailable && (
+              <div className="git-master-base mono" title={status.masterRef}>
+                基线 {baseRefShortName(status.masterRef)}@{status.masterShortOid}
+              </div>
+            )}
+            {loadError && <div className="error-line">{loadError}</div>}
+            {opResult && <div className="git-result">{opResult}</div>}
+            {opError && <pre className="git-error mono">{opError}</pre>}
+
+            {sideMode === 'changes' && humanOps.length > 0 && (
+              <div className="git-human-ops">
+                <button type="button" className="btn btn-small btn-ghost" onClick={() => setHumanOpsModal('preview')}>
+                  {humanOps.length} 项手动改动未同步
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  disabled={syncing}
+                  onClick={() => void syncHumanOps()}
+                >
+                  {syncing ? '同步中…' : '同步给 AI'}
+                </button>
+                <button type="button" className="btn btn-small btn-ghost" onClick={() => setHumanOpsModal('ignore')}>
+                  忽略
+                </button>
               </div>
             )}
 
-        {loadError && <div className="error-line">{loadError}</div>}
-        {opResult && <div className="git-result">{opResult}</div>}
-        {opError && <pre className="git-error mono">{opError}</pre>}
-
-        <div className="git-files">
-          <div className="git-files-inner">
-            {view === 'uncommitted' ? (
-              <>
-                {status && status.files.length === 0 && (
-                  <div className="git-clean">工作区干净，没有改动。</div>
+            <div className="git-files">
+              <div className="git-files-inner">
+                {sideMode === 'browse' ? (
+                  <>
+                    {browseListLoading && browseFiles === null && (
+                      <div className="git-clean">
+                        <span className="spinner spinner-inline" aria-hidden />
+                        加载文件列表…
+                      </div>
+                    )}
+                    {browseListError && (
+                      <div className="git-files-stale">
+                        <span>{browseListError}</span>
+                        <button type="button" className="btn btn-small" onClick={() => void loadBrowseFiles()}>
+                          重载
+                        </button>
+                      </div>
+                    )}
+                    {browseFiles && browseFiles.length === 0 && <div className="git-clean">仓库没有文件。</div>}
+                    {renderBrowseItems(browseTree, 0)}
+                  </>
+                ) : (
+                  <>
+                    {status && allRows.length === 0 && <div className="git-clean">工作区干净，没有改动。</div>}
+                    {status && allRows.length > 0 && rows.length === 0 && (
+                      <div className="git-clean">没有待审文件。</div>
+                    )}
+                    {listForm === 'tree'
+                      ? renderTreeItems(treeItems, 0)
+                      : rows.map((row) => renderRow(row, 0, true))}
+                  </>
                 )}
-                {listForm === 'tree'
-                  ? renderTreeItems(treeItems, 0)
-                  : rows.map((row) => renderRow(row, 0, true))}
-              </>
-            ) : (
-              <>
-                {/* tasks 6.3：已提交部分依赖基础 ref（空值提示），未提交条目照常展示 */}
-                {baseApplied === '' && <div className="git-files-hint">请输入基础 ref</div>}
-                {branchListStale && (
-                  <div className="git-files-stale">
-                    <span>{branchListError || '加载分支对比列表失败'}</span>
-                    <button type="button" className="btn btn-small" onClick={() => void loadBranchList()}>
-                      重载
-                    </button>
-                  </div>
-                )}
-                {branchListLoading && !branchFiles && (
-                  <div className="git-clean">
-                    <span className="spinner spinner-inline" aria-hidden />
-                    加载分支对比…
-                  </div>
-                )}
-                {branchFiles && branchFiles.length === 0 && status?.files.length === 0 && (
-                  <div className="git-clean">没有已提交差异。</div>
-                )}
-                {listForm === 'tree'
-                  ? renderTreeItems(treeItems, 0)
-                  : rows.map((row) => renderRow(row, 0, true))}
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* 批注管理面板两视图均可用：展示任务全部活动批注（Y4，不做 status 过滤——
-            文件消失后的 stale 批注仍可见可提交）；已提交条目的 DiffViewer 不接批注（门控不变） */}
-        <ReviewPanel
-          taskID={taskID}
-          annotations={annotations}
-          capability={capability}
-          onChanged={loadAnnotations}
-          highlightIDs={highlightIDs}
-        />
-
-        <div className="git-commit-box">
-            <div className="git-commit-meta">
-              <span>
-                已选 {effective.size} / {allPaths.length} 个文件
-              </span>
-              <button className="btn btn-small btn-ghost" onClick={() => setSelected(null)}>
-                全选
-              </button>
-              <button
-                className="btn btn-small btn-ghost"
-                onClick={() => setSelected(new Set())}
-              >
-                清空
-              </button>
+              </div>
             </div>
-            <textarea
-              className="input git-commit-msg mono"
-              placeholder="提交信息"
-              rows={3}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-            />
-            <button
-              className="btn btn-primary"
-              disabled={committing || !message.trim() || effective.size === 0}
-              onClick={() => void commit()}
-            >
-              {committing ? '提交中…' : `提交（${effective.size}）`}
-            </button>
-        </div>
+
+            {/* 批注管理面板两视图均可用：展示任务全部活动批注（屏蔽过滤后）；按 taskID 重挂载隔离任务状态 */}
+            {sideMode === 'changes' && (
+              <ReviewPanel
+                key={taskID}
+                taskID={taskID}
+                annotations={visibleAnnotations}
+                capability={capability}
+                onChanged={loadAnnotations}
+                highlightIDs={highlightIDs}
+              />
+            )}
+
+            {sideMode === 'changes' && (
+              <div className="git-review-footer">
+                {closingReady && (
+                  <button type="button" className="git-closing" onClick={() => setClosingConfirm(true)}>
+                    本视图已全部审阅 · 通知 AI 提交
+                  </button>
+                )}
+                {ignoreRules.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-small btn-ghost"
+                    disabled={!projectID}
+                    onClick={() => openIgnore()}
+                  >
+                    已屏蔽 {ignoreRules.length} 条规则
+                  </button>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>
@@ -1098,26 +1319,186 @@ export function GitPanel({
         />
       )}
 
+      {cascade && (
+        <ReviewModal
+          title="批量标记已审"
+          onClose={() => setCascade(null)}
+          actions={
+            <>
+              <button type="button" className="btn btn-small btn-ghost" onClick={() => setCascade(null)}>
+                取消
+              </button>
+              <button type="button" className="btn btn-small btn-primary" onClick={() => void confirmCascade()}>
+                确认标记
+              </button>
+            </>
+          }
+        >
+          <p>
+            将目录 <strong>{cascade.name}</strong> 下 {cascade.targets.length} 个未审文件标记为已审。
+          </p>
+          {cascade.skipped > 0 && <p>其中 {cascade.skipped} 个已变更（需重审）的文件将被跳过，请逐个打开重审。</p>}
+        </ReviewModal>
+      )}
+
+      {discard && (
+        <ReviewModal
+          title="撤销此文件的变更"
+          onClose={() => setDiscard(null)}
+          actions={
+            <>
+              <button type="button" className="btn btn-small btn-ghost" onClick={() => setDiscard(null)}>
+                取消
+              </button>
+              <button type="button" className="btn btn-small btn-primary" onClick={() => void confirmDiscard()}>
+                确认撤销
+              </button>
+            </>
+          }
+        >
+          <p className="mono">{discard.path}</p>
+          <p>
+            将把工作区中该文件恢复到{view === 'task' ? '任务基线（merge-base）' : 'HEAD'}
+            的版本，当前未提交的改动将丢失。未跟踪文件将被删除。
+          </p>
+          {discardCount > 0 && <p>将同时清除该文件的 {discardCount} 条批注。</p>}
+          {discard.committedAhead && <p>该文件的改动包含已提交部分，撤销将同时回滚。</p>}
+          {agentBusy && <p>agent 正在运行，撤销可能与其写入冲突。</p>}
+        </ReviewModal>
+      )}
+
+      {ignoreOpen !== null && (
+        <ReviewModal title="屏蔽规则（项目级）" onClose={() => setIgnoreOpen(null)}>
+          <ReviewIgnoreEditor
+            patterns={projectIgnore}
+            prefill={ignoreOpen.prefill}
+            scopeNote="项目级补充规则：与全局规则叠加生效，仅影响本项目的 review 列表。"
+            onSave={async (list) => {
+              const r = await api.putReviewIgnore(projectID, list);
+              setProjectIgnore(r.patterns);
+              setIgnoreOpen(null);
+              await loadStatus(true);
+              return r.patterns;
+            }}
+            onCancel={() => setIgnoreOpen(null)}
+          />
+        </ReviewModal>
+      )}
+
+      {humanOpsModal === 'preview' && (
+        <ReviewModal
+          title={`手动改动（${humanOps.length} 项）`}
+          onClose={() => setHumanOpsModal(null)}
+          actions={
+            <button type="button" className="btn btn-small btn-primary" onClick={() => setHumanOpsModal(null)}>
+              关闭
+            </button>
+          }
+        >
+          {humanOps.map((op) => (
+            <div key={op.path} className="git-human-op">
+              <span className="mono">{op.path}</span>
+              <span className="git-stat">
+                {op.opType === 'discard' ? '已撤销' : '编辑'}
+                {op.diffstat && ` ${op.diffstat}`}
+              </span>
+            </div>
+          ))}
+        </ReviewModal>
+      )}
+
+      {humanOpsModal === 'ignore' && (
+        <ReviewModal
+          title="忽略手动改动"
+          onClose={() => setHumanOpsModal(null)}
+          actions={
+            <>
+              <button type="button" className="btn btn-small btn-ghost" onClick={() => setHumanOpsModal(null)}>
+                取消
+              </button>
+              <button type="button" className="btn btn-small btn-primary" onClick={() => void ignoreHumanOps()}>
+                确认忽略
+              </button>
+            </>
+          }
+        >
+          <p>将清空 {humanOps.length} 项未同步的手动改动记录，不会通知 AI。</p>
+        </ReviewModal>
+      )}
+
+      {closingConfirm && (
+        <ReviewModal
+          title="通知 AI 提交"
+          onClose={() => setClosingConfirm(false)}
+          actions={
+            <>
+              <button type="button" className="btn btn-small btn-ghost" onClick={() => setClosingConfirm(false)}>
+                取消
+              </button>
+              <button type="button" className="btn btn-small btn-primary" onClick={() => void sendCommitNotice()}>
+                发送
+              </button>
+            </>
+          }
+        >
+          <p>{COMMIT_NOTICE}</p>
+          {humanOps.length > 0 && <p>将附带 {humanOps.length} 项手动改动明细。</p>}
+        </ReviewModal>
+      )}
+
       <div className="git-diff">
-        {/* W5：未提交 diff 块恒挂载（hidden 切换可见性）——编辑会话/CM 实例跨视图与 branch
-            焦点保活，不随焦点切换卸载；已提交块只读、仅 branch 视图挂载。隐藏块仍接收
-            真实数据（与可见性解耦），可见块由视图与 branchFocus 决定（评审 W2）；
-            两块 props 差异即 tasks 6.4 的按条目类型门控。 */}
+        {/* 单一 diff 块恒挂载（hidden 切换可见性）——编辑会话/CM 实例跨浏览模式保活 */}
         {selFile && (
-          <div hidden={view === 'branch' && branchFocus !== 'uncommitted'}>
-            {renderUncommittedDiff(selFile)}
+          <div hidden={sideMode === 'browse'}>
+            <div className="git-diff-header mono">
+              {selFile}
+              {!diffLoading && !diffError && diff && renderReviewAction(selFile, diff)}
+            </div>
+            {diffLoading && (
+              <div className="empty">
+                <span className="spinner spinner-inline" aria-hidden />
+                加载 diff…
+              </div>
+            )}
+            {diffError && <pre className="git-error mono">{diffError}</pre>}
+            {pendingDiff && (
+              <div className="alert-bar alert-notice">
+                <span>文件已变更</span>
+                <button type="button" className="btn btn-small" onClick={applyPendingDiff}>
+                  点击刷新
+                </button>
+              </div>
+            )}
+            {!diffLoading && !diffError && diff && (
+              <Suspense fallback={<div className="empty">加载 diff 视图…</div>}>
+                <DiffViewerLazy
+                  // 视图+路径作为 key：切换目标即重建（编辑会话/批注手势随目标隔离）
+                  key={`${view}|${selFile}`}
+                  diff={diff}
+                  path={selFile}
+                  annotations={annotations}
+                  agentBusy={agentBusy}
+                  onCreateAnnotation={createAnnotation}
+                  onLocateAnnotations={locateAnnotations}
+                  onRegisterLeaveGuard={(fn) => {
+                    leaveGuard.current = fn;
+                  }}
+                  onRefreshDiff={refreshDiff}
+                  editIO={editIO}
+                  editModePreferred={editModePreferred}
+                  onEditModeChange={setEditModePreferred}
+                  modeOverride={modeOverride}
+                  onModeChange={setModeOverride}
+                  wrapOverride={wrapOverride}
+                  onWrapChange={setWrapOverride}
+                />
+              </Suspense>
+            )}
           </div>
         )}
-        {view === 'branch' && committedSel && (
-          <div hidden={branchFocus !== 'committed'}>
-            {renderCommittedDiff(committedSel)}
-          </div>
-        )}
-        {(view === 'uncommitted'
-          ? !selFile
-          : branchFocus === 'committed'
-            ? !committedSel
-            : !selFile) && <div className="empty">点击左侧文件查看 diff。</div>}
+        {/* §3.4：浏览模式只读文件与变更块互斥可见 */}
+        {sideMode === 'browse' && renderBrowseFile()}
+        {sideMode === 'changes' && !selFile && <div className="empty">点击左侧文件查看 diff。</div>}
       </div>
     </div>
   );

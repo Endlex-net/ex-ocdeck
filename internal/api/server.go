@@ -8,20 +8,21 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"strconv"
-	"strings"
-	"sync"
-	"time"
-
-	appagent "ocdeck/internal/application/agentprovider"
 	"ocdeck/internal/application/diffreview"
-	appuploads "ocdeck/internal/application/uploads"
 	"ocdeck/internal/config"
 	"ocdeck/internal/infrastructure/ai"
 	"ocdeck/internal/infrastructure/branchprefix"
 	"ocdeck/internal/infrastructure/notify"
 	"ocdeck/internal/infrastructure/opencode2"
 	"ocdeck/internal/infrastructure/palette"
+	"ocdeck/internal/infrastructure/reviewignore"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	appagent "ocdeck/internal/application/agentprovider"
+	appuploads "ocdeck/internal/application/uploads"
 	storepkg "ocdeck/internal/infrastructure/store"
 )
 
@@ -40,6 +41,7 @@ type Server struct {
 	aiConfig        *ai.Store
 	paletteConfig   *palette.Store
 	branchPrefix    *branchprefix.Store
+	reviewIgnoreCfg *reviewignore.Store
 	eventSubscriber EventSubscriber
 	httpSrv         *http.Server
 
@@ -271,6 +273,7 @@ func (s *Server) registerRoutes() {
 	s.registerNotificationRoutes(apiMux)    // 通知配置/测试通知/SSE 流（task-notifications D7）
 	s.registerPaletteConfigRoutes(apiMux)   // 命令面板配置（quick-create-shortcut-support D6）
 	s.registerBranchPrefixRoutes(apiMux)    // 分支前缀配置（task-info-editable D4）
+	s.registerReviewIgnoreRoutes(apiMux)    // 全局文件屏蔽规则（契约 §2.5 扩展）
 	s.registerUploadRoutes(apiMux)          // 上传接口（terminal-file-paste-drop 3.3）
 
 	// /api/v1 前缀统一挂认证中间件（design.md §14/§21）。

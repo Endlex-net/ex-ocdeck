@@ -2,7 +2,8 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState, type Reac
 import { createPortal } from 'react-dom';
 import { Compartment, EditorState, Text, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { MergeView, unifiedMergeView } from '@codemirror/merge';
+import { getChunks, MergeView, unifiedMergeView } from '@codemirror/merge';
+import { openSearchPanel, search } from '@codemirror/search';
 import { editableExtensions, editorTheme, readOnlyExtensions } from '../editor/extensions';
 import { extractExtension, loadLanguage } from '../editor/language';
 import { ResizeHandle, usePersistedSize } from '../resize';
@@ -35,7 +36,7 @@ import { pureAddedLineExtension } from './pure-added-ext';
 import {
   buildSnapshot,
   editGateFor,
-  filterByTriple,
+  filterByPath,
   sideContent,
   sortAnnotations,
 } from './review-utils';
@@ -52,10 +53,7 @@ interface DiffViewerProps {
   diff: GitDiffResult;
   /** 用于语法高亮语言选择的文件路径。 */
   path: string;
-  /** 视图三元组（design D8）：sourceRef 即 diff 来源 ref（prop 名避开 React 保留字 ref）。 */
-  sourceRef?: string;
-  untracked?: boolean;
-  /** 当前任务全部活动批注；本组件按三元组 + side 过滤后打标记。 */
+  /** 当前任务全部活动批注；本组件按 path 过滤后按 side 打标记。 */
   annotations?: Annotation[];
   /** agent 会话 busy/retry（design D6 编辑警告横幅）。 */
   agentBusy?: boolean;
@@ -193,8 +191,6 @@ class PreviewErrorBoundary extends Component<{ children: ReactNode }, { failed: 
 export default function DiffViewer({
   diff,
   path,
-  sourceRef = '',
-  untracked = false,
   annotations = [],
   agentBusy = false,
   onCreateAnnotation,
@@ -263,6 +259,9 @@ export default function DiffViewer({
   const [blockBusy, setBlockBusy] = useState(false);
   const [blockError, setBlockError] = useState('');
   const blockSubmitSeq = useRef(0);
+  // hunk 导航（契约 §3.5）：chunk 总数与当前序号（0 = 尚未跳转）；编辑器重建时复位
+  const [hunkCount, setHunkCount] = useState(0);
+  const [hunkIndex, setHunkIndex] = useState(0);
 
   const state = deriveDiffState(diff);
   const singleSided = diff.oldExists !== diff.newExists;
@@ -299,8 +298,8 @@ export default function DiffViewer({
   if (diff.newExists) previewSides.push({ side: 'new', label: '新侧', content: diff.newContent });
   // F2：过滤结果按引用稳定（避免每次渲染触发 MarkdownPreview 重聚合）
   const previewAnnotations = useMemo(
-    () => filterByTriple(annotations, { path, ref: sourceRef, untracked }),
-    [annotations, path, sourceRef, untracked],
+    () => filterByPath(annotations, path),
+    [annotations, path],
   );
 
   // ---------- D7：diff 并排分栏比例（design D7） ----------
@@ -457,8 +456,6 @@ export default function DiffViewer({
       await onCreateAnnotation({
         path,
         side: draft.side,
-        ref: sourceRef,
-        untracked,
         startLine: draft.startLine,
         endLine: draft.endLine,
         snapshotStartLine: win.snapshotStartLine,
@@ -493,8 +490,6 @@ export default function DiffViewer({
       await onCreateAnnotation({
         path,
         side: target.side,
-        ref: sourceRef,
-        untracked,
         startLine: target.startLine,
         endLine: target.endLine,
         snapshotStartLine: win.snapshotStartLine,
@@ -511,12 +506,12 @@ export default function DiffViewer({
       setBlockBusy(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blockDraft, blockComment, blockBusy, previewActive, editPhase, onCreateAnnotation, diff, path, sourceRef, untracked]);
+  }, [blockDraft, blockComment, blockBusy, previewActive, editPhase, onCreateAnnotation, diff, path]);
 
   /** 把当前 props 的批注（三元组过滤 + 排序后）下发到各编辑器 gutter。 */
   const applyAnnotations = () => {
     const eds = editorsRef.current;
-    const filtered = sortAnnotations(filterByTriple(annotations, { path, ref: sourceRef, untracked }));
+    const filtered = sortAnnotations(filterByPath(annotations, path));
     if (eds.a) {
       eds.a.dispatch({
         effects: setAnnotationsEffect.of(
@@ -583,6 +578,32 @@ export default function DiffViewer({
 
   // D4：进入预览关闭源码批注草稿并清除跨侧选区提示；D8：退出预览丢弃块级草稿；
   // 两个方向各自冗余的清理动作对应必然为空的状态，MUST NOT 清除 editModePreferred
+  /** hunk 导航（契约 §3.5）：滚动到目标 chunk 起点并置于视口中部。chunk 起点不落入
+   *  collapseUnchanged 折叠区（折叠仅覆盖 chunk 之间的未变更行），故无需额外展开。 */
+  const jumpHunk = (dir: 1 | -1) => {
+    const view = editorsRef.current.b ?? editorsRef.current.u;
+    const chunks = view ? (getChunks(view.state)?.chunks ?? []) : [];
+    if (!view || chunks.length === 0) return;
+    const next =
+      dir === 1
+        ? (hunkIndex % chunks.length) + 1
+        : hunkIndex <= 1
+          ? chunks.length
+          : hunkIndex - 1;
+    const pos = chunks[next - 1].fromB;
+    view.dispatch({
+      selection: { anchor: pos },
+      effects: EditorView.scrollIntoView(pos, { y: 'center' }),
+    });
+    setHunkIndex(next);
+  };
+
+  /** 文件内搜索面板（@codemirror/search）：仅通过工具栏按钮打开，不绑定快捷键（契约 §4）。 */
+  const openSearch = () => {
+    const view = editorsRef.current.b ?? editorsRef.current.u;
+    if (view) openSearchPanel(view);
+  };
+
   const togglePreview = () => {
     if (!canPreview) return;
     closeDraft();
@@ -885,11 +906,14 @@ export default function DiffViewer({
       const langExt = lang ? [lang] : [];
 
       const updateListener = EditorView.updateListener.of((u) => {
-        if (u.docChanged) sessionRef.current?.onEdit(u.state.doc.toString());
+        if (!u.docChanged) return;
+        sessionRef.current?.onEdit(u.state.doc.toString());
+        setHunkCount(getChunks(u.state)?.chunks.length ?? 0);
       });
 
       const viewExtensions = (side: 'old' | 'new' | 'unified'): Extension[] => [
         ...readOnlyExtensions,
+        search({ top: true }),
         editorTheme,
         ...wrapExt,
         ...langExt,
@@ -913,6 +937,7 @@ export default function DiffViewer({
 
       const editExtensions: Extension[] = [
         ...editableExtensions,
+        search({ top: true }),
         editorTheme,
         ...wrapExt,
         ...langExt,
@@ -999,6 +1024,9 @@ export default function DiffViewer({
         editorsRef.current = { u: view };
       }
       if (!editing) applyAnnotationsRef.current();
+      const primary = editorsRef.current.b ?? editorsRef.current.u;
+      setHunkCount(primary ? (getChunks(primary.state)?.chunks.length ?? 0) : 0);
+      setHunkIndex(0);
       // D7：MergeView 实际创建完成后（loadLanguage await、destroyed 检查通过）应用持久化比例，
       // 校验通过才标记本轮代际就绪（handle 恢复交互）；存在性经 ref 取最新值（异步窗口内可能翻转
       // 且不触发重建）；单侧坍缩不应用；失败保持不可交互
@@ -1124,6 +1152,32 @@ export default function DiffViewer({
                   换行
                 </button>
                 <span className="header-spacer" />
+                {hunkCount > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-small btn-ghost"
+                      aria-label="上一处变更"
+                      onClick={() => jumpHunk(-1)}
+                    >
+                      ↑
+                    </button>
+                    <span className="diff-hunk-pos mono">
+                      {Math.min(hunkIndex, hunkCount)}/{hunkCount}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-small btn-ghost"
+                      aria-label="下一处变更"
+                      onClick={() => jumpHunk(1)}
+                    >
+                      ↓
+                    </button>
+                  </>
+                )}
+                <button type="button" className="btn btn-small btn-ghost" onClick={openSearch}>
+                  搜索
+                </button>
                 {editIO && editPhase === 'view' && !gate.ok && (
                   <button
                     type="button"

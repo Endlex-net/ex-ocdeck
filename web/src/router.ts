@@ -55,7 +55,8 @@ export type ConfigsTab =
   | 'notifications'
   | 'palette'
   | 'tools'
-  | 'branch-prefix';
+  | 'branch-prefix'
+  | 'review';
 
 const CONFIGS_TABS: ReadonlySet<string> = new Set([
   'appearance',
@@ -67,6 +68,7 @@ const CONFIGS_TABS: ReadonlySet<string> = new Set([
   'palette',
   'tools',
   'branch-prefix',
+  'review',
 ]);
 
 export function isConfigsTab(v: unknown): v is ConfigsTab {

@@ -62,7 +62,7 @@ func TestStatusOrdinaryAndUntracked(t *testing.T) {
 	writeFile(t, repo, "c.txt", "tracked\n")  // add staged
 	runGit(t, repo, "add", "c.txt")
 
-	entries, err := Status(context.Background(), repo)
+	entries, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -97,32 +97,29 @@ func TestStatusRename(t *testing.T) {
 	writeFile(t, repo, "orig.txt", "content line\n")
 	runGit(t, repo, "add", "orig.txt")
 	runGit(t, repo, "commit", "-qm", "add orig")
-	// 重命名 + 修改，git 默认开启 rename 检测。
+	// 重命名 + 修改。Status 对 treeish 使用 --no-renames（与 raw 同参数集，契约 §2.4.2）：
+	// 旧路径与新路径各占一行，不存在 rename 条目，统计各自为整文件增/删（无双计）。
 	runGit(t, repo, "mv", "orig.txt", "moved.txt")
 	writeFile(t, repo, "moved.txt", "content line\nmore\n")
 	runGit(t, repo, "add", "moved.txt")
 
-	entries, err := Status(context.Background(), repo)
+	entries, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
-	var rename *FileStatus
-	for i := range entries {
-		if entries[i].Kind == "2" {
-			rename = &entries[i]
-			break
-		}
+	if len(entries) != 2 {
+		t.Fatalf("want 2 rows (orig deleted + moved added), got %+v", entries)
 	}
-	if rename == nil {
-		t.Fatalf("expected rename entry, got %v", entries)
+	orig, okO := findEntry(entries, "orig.txt")
+	moved, okM := findEntry(entries, "moved.txt")
+	if !okO || !okM {
+		t.Fatalf("want orig.txt and moved.txt rows, got %+v", entries)
 	}
-	if rename.Rename != "orig.txt" || rename.Path != "moved.txt" {
-		t.Errorf("rename: want orig.txt -> moved.txt, got %+v", rename)
+	if orig.Deletions != 1 || orig.Additions != 0 {
+		t.Errorf("orig.txt: want +0 -1, got +%d -%d", orig.Additions, orig.Deletions)
 	}
-	// 行数真实统计且无双计：numstat 对该 rename 报 +1 -0（新增 "more\n" 一行）。
-	// 修复前 byRename/byPath 全 miss → 0/0；只修 parser 不改查找顺序 → byRename+byPath[newPath] 双计 → 2/0。
-	if rename.Additions != 1 || rename.Deletions != 0 {
-		t.Errorf("rename stats: want +1 -0, got +%d -%d (%+v)", rename.Additions, rename.Deletions, rename)
+	if moved.Additions != 2 || moved.Deletions != 0 {
+		t.Errorf("moved.txt: want +2 -0, got +%d -%d", moved.Additions, moved.Deletions)
 	}
 }
 
@@ -132,7 +129,7 @@ func TestStatusSpecialFilename(t *testing.T) {
 	writeFile(t, repo, name, "x\n")
 	runGit(t, repo, "add", name)
 
-	entries, err := Status(context.Background(), repo)
+	entries, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -151,7 +148,7 @@ func TestStatusTooManyFiles(t *testing.T) {
 		writeFile(t, repo, "f"+pad(i)+".txt", "x\n")
 	}
 	// 不 add，仅作为 untracked 计数。
-	_, err := Status(context.Background(), repo)
+	_, err := Status(context.Background(), repo, "HEAD")
 	if err != ErrTooManyFilesChanged {
 		t.Fatalf("want ErrTooManyFilesChanged, got %v", err)
 	}
@@ -184,7 +181,7 @@ func TestNumstatAssociation(t *testing.T) {
 	writeFile(t, repo, "README.md", "init\nadded\n")
 	runGit(t, repo, "add", "README.md") // staged +1 add
 
-	entries, err := Status(context.Background(), repo)
+	entries, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -241,7 +238,7 @@ func TestContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	// 取消的 ctx 下 git 应快速失败（exec.CommandContext 杀进程）。
-	_, err := Status(ctx, repo)
+	_, err := Status(ctx, repo, "HEAD")
 	if err == nil {
 		// 可能仍成功（已缓存），但不应阻塞；允许 nil，主要验证不 panic/不 hang。
 		return
@@ -280,7 +277,7 @@ func TestCommitAllStagesUntracked(t *testing.T) {
 	if err := Commit(context.Background(), repo, "commit all", nil); err != nil {
 		t.Fatalf("Commit all: %v", err)
 	}
-	st, err := Status(context.Background(), repo)
+	st, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -365,7 +362,7 @@ func TestStatusNumstatFailurePropagates(t *testing.T) {
 	if err := os.Remove(filepath.Join(repo, ".git", "index")); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Status(context.Background(), repo)
+	_, err := Status(context.Background(), repo, "HEAD")
 	if err == nil {
 		t.Skip("status succeeded despite index removal (git version tolerant); cannot assert failure path")
 	}
@@ -375,7 +372,7 @@ func TestStatusNumstatFailurePropagates(t *testing.T) {
 }
 
 func TestStatusNonExistentDir(t *testing.T) {
-	_, err := Status(context.Background(), "/nonexistent-dir-xyz")
+	_, err := Status(context.Background(), "/nonexistent-dir-xyz", "HEAD")
 	if err == nil {
 		t.Fatal("expected error for non-existent dir")
 	}
@@ -463,7 +460,7 @@ func TestCommitLiteralPathspec(t *testing.T) {
 		t.Fatalf("Commit: %v", err)
 	}
 	// b.txt 应仍是未跟踪/未暂存。
-	entries, err := Status(context.Background(), repo)
+	entries, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -625,7 +622,7 @@ func TestStatusExcludesIgnored(t *testing.T) {
 	writeFile(t, repo, "ignored.log", "x\n")
 	writeFile(t, repo, "untracked.txt", "y\n")
 
-	entries, err := Status(context.Background(), repo)
+	entries, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -747,7 +744,7 @@ func TestUntrackedLineCount_100Lines(t *testing.T) {
 		b.WriteString("line\n")
 	}
 	writeFile(t, repo, "hundred.txt", b.String())
-	entries, err := Status(context.Background(), repo)
+	entries, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -766,7 +763,7 @@ func TestUntrackedLineCount_100Lines(t *testing.T) {
 func TestUntrackedLineCount_NoTrailingNewline(t *testing.T) {
 	repo := newTestRepo(t)
 	writeFile(t, repo, "notrail.txt", "a\nb\nc") // 2 newlines + 末行无换行 → 3
-	entries, err := Status(context.Background(), repo)
+	entries, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -785,7 +782,7 @@ func TestUntrackedLineCount_BinaryNotCounted(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "bin.txt"), bin, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := Status(context.Background(), repo)
+	entries, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -814,7 +811,7 @@ func TestUntrackedLineCount_SymlinkSkipped(t *testing.T) {
 	if err := os.Symlink(filepath.Join(repo, "target.txt"), link); err != nil {
 		t.Skipf("cannot create symlink: %v", err)
 	}
-	entries, err := Status(context.Background(), repo)
+	entries, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -838,7 +835,7 @@ func TestUntrackedLineCount_Over16MBFileSkipsCounting(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "big.txt"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := Status(context.Background(), repo)
+	entries, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -864,7 +861,7 @@ func TestUntrackedLineCount_64MBCumulativeBudgetExhausted(t *testing.T) {
 	}
 	// 第 5 个小文件（累计预算已耗尽）：仅嗅探，additions=0。
 	writeFile(t, repo, "small.txt", "line\n")
-	entries, err := Status(context.Background(), repo)
+	entries, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
@@ -888,7 +885,7 @@ func TestUntrackedLineCount_IOError(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(p, 0o644) })
-	_, err := Status(context.Background(), repo)
+	_, err := Status(context.Background(), repo, "HEAD")
 	if err == nil {
 		// 某些环境（如 root 或 FS 不强制权限）可能不报错——降级验证不阻塞。
 		t.Skip("read succeeded despite 0o000 (filesystem does not enforce permissions)")
@@ -1120,7 +1117,7 @@ func TestUntrackedLineCount_MultipleOversizedFilesDepleteBudget(t *testing.T) {
 	writeFile(t, repo, "big1.txt", content)
 	writeFile(t, repo, "big2.txt", content)
 
-	entries, err := Status(context.Background(), repo)
+	entries, err := Status(context.Background(), repo, "HEAD")
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}

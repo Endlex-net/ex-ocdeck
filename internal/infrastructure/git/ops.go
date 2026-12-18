@@ -8,57 +8,77 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
-// Status 返回 dir 工作区的文件状态列表（porcelain v2 -z 解析 + numstat -z 统计）。
-// 只读操作，不进 repo 写锁。变更文件数超过 MaxStatusFiles 返回 ErrTooManyFilesChanged。
-// numstat 调用失败返回明确错误（MUST NOT 静默降级为零统计）。
-func Status(ctx context.Context, dir string) ([]FileStatus, error) {
-	out, _, err := run(ctx, dir, "status", "--porcelain=v2", "-z", "-uall")
+// Status 返回 dir 工作区相对 treeish（任务变更=merge-base，未提交=HEAD）的每路径一行变更列表。
+// 返回条目的 Path/Additions/Deletions/IsBinary/Untracked/Submodule/WorktreeMode 有语义；
+// Kind/X/Y/Staged/Unstaged 为 porcelain 原始字段，仅供内部判定，视图层不得依赖。
+// 固定 3 次 git 调用：raw（路径集，--no-renames）、numstat（计数，与 raw 同参数集）、
+// porcelain（仅取 untracked/unmerged 枚举与 gitlink 判定字段）；调用数与变更文件数无关。
+// 只读操作，不进 repo 写锁。路径数超过 MaxStatusFiles 返回 ErrTooManyFilesChanged。
+// raw/numstat 失败 MUST 返回明确错误（MUST NOT 静默降级为零统计）。
+func Status(ctx context.Context, dir, treeish string) ([]FileStatus, error) {
+	porcelain, _, err := run(ctx, dir, "status", "--porcelain=v2", "-z", "-uall")
 	if err != nil {
 		return nil, err
 	}
-
-	entries, perr := parseStatusPorcelainV2Z(strings.NewReader(out), MaxStatusFiles, false, nil)
-	if perr != nil {
-		return nil, perr
+	statusEntries, err := parseStatusPorcelainV2Z(strings.NewReader(porcelain), MaxStatusFiles, false, nil)
+	if err != nil {
+		return nil, err
 	}
-	if len(entries) > MaxStatusFiles {
+	path2Status := make(map[string]FileStatus, len(statusEntries))
+	for _, e := range statusEntries {
+		path2Status[e.Path] = e
+	}
+
+	rawOut, _, err := run(ctx, dir, "diff", "--raw", "--no-renames", "--no-abbrev", "-z", treeish)
+	if err != nil {
+		return nil, fmt.Errorf("git status: raw diff failed: %w", err)
+	}
+	path2Raw, err := parseDiffRawZ(rawOut)
+	if err != nil {
+		return nil, err
+	}
+	numstatOut, _, err := run(ctx, dir, "diff", "--numstat", "-z", "--no-renames", treeish)
+	if err != nil {
+		return nil, fmt.Errorf("git status: numstat failed: %w", err)
+	}
+	path2Numstat, _ := parseNumstatZ([]byte(numstatOut))
+
+	// 路径集 = raw（已跟踪且与 treeish 不同）∪ porcelain 的 untracked/unmerged/子模块条目。
+	// 子模块仅 dirty 内容改动时 raw 不列出，porcelain 的 S… 字段补齐（gitlink 派生依赖之）。
+	// porcelain 的其余已跟踪条目（staged/unstaged）不纳入：其变化相对 HEAD，与 treeish 视图无关。
+	pathSet := make(map[string]struct{}, len(path2Raw))
+	for p := range path2Raw {
+		pathSet[p] = struct{}{}
+	}
+	for p, e := range path2Status {
+		if e.Untracked || e.Kind == "u" || strings.HasPrefix(e.Submodule, "S") {
+			pathSet[p] = struct{}{}
+		}
+	}
+	if len(pathSet) > MaxStatusFiles {
 		return nil, ErrTooManyFilesChanged
 	}
 
-	// 关联 numstat -z：staged 用 --cached，unstaged 用工作区。失败 MUST 返回明确错误。
-	stagedStat, _, serr := run(ctx, dir, "diff", "--numstat", "-z", "--cached")
-	if serr != nil {
-		return nil, fmt.Errorf("git status: staged numstat failed: %w", serr)
-	}
-	unstagedStat, _, uerr := run(ctx, dir, "diff", "--numstat", "-z")
-	if uerr != nil {
-		return nil, fmt.Errorf("git status: unstaged numstat failed: %w", uerr)
-	}
-	stagedByPath, stagedByRename := parseNumstatZ([]byte(stagedStat))
-	unstagedByPath, unstagedByRename := parseNumstatZ([]byte(unstagedStat))
-
-	for i := range entries {
-		e := &entries[i]
-		if e.Kind == "2" {
-			// rename：用 "old\x00new" 复合键在 rename map 查找。
-			applyRenameNumstat(e, stagedByPath, stagedByRename, unstagedByPath, unstagedByRename)
-			continue
+	entries := make([]FileStatus, 0, len(pathSet))
+	for p := range pathSet {
+		// porcelain 的 rename 元数据不适用于 --no-renames 视图，清空避免误导。
+		e := path2Status[p]
+		e.Path, e.Rename = p, ""
+		if r, ok := path2Raw[p]; ok {
+			e.InBase, e.BaseMode, e.BaseOID = true, r.Mode, r.OID
 		}
-		key := e.Path
-		if e.Staged {
-			if s, ok := stagedByPath[key]; ok {
-				mergeEntry(e, s)
-			}
+		if s, ok := path2Numstat[p]; ok {
+			e.Additions = s.additions
+			e.Deletions = s.deletions
+			e.IsBinary = s.isBinary
 		}
-		if e.Unstaged || e.Untracked {
-			if s, ok := unstagedByPath[key]; ok {
-				mergeEntry(e, s)
-			}
-		}
+		entries = append(entries, e)
 	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
 
 	// 未跟踪文件无 numstat：按行读取估算 Additions（deletions=0）。
 	// 有界读取语义见 countUntrackedLines（单文件 16MB / 累计 64MB 双预算 + 8000B NUL 嗅探）。
@@ -66,14 +86,6 @@ func Status(ctx context.Context, dir string) ([]FileStatus, error) {
 		return nil, uerr
 	}
 	return entries, nil
-}
-
-func mergeEntry(e *FileStatus, s *numstatEntry) {
-	if s.isBinary {
-		e.IsBinary = true
-	}
-	e.Additions += s.additions
-	e.Deletions += s.deletions
 }
 
 // untracked 单文件文本读取预算上限：单文件 16MB；全部 untracked 累计 64MB。
@@ -280,28 +292,6 @@ func isGitPath(p string) bool {
 			return true
 		}
 		rest = rest[i+1:]
-	}
-}
-
-func applyRenameNumstat(e *FileStatus, stagedByPath, stagedByRename, unstagedByPath, unstagedByRename map[string]*numstatEntry) {
-	key := e.Rename + "\x00" + e.Path
-	// rename 检测生效时 parser 同时登记 byRename[key] 与 byPath[e.Path]，只取其一避免双计；
-	// byPath 兜底覆盖 rename 检测关闭的输出形态（新旧路径各自独立条目，byPath[newPath] 为纯新增统计）。
-	lookup := func(byPath, byRename map[string]*numstatEntry) *numstatEntry {
-		if s, ok := byRename[key]; ok {
-			return s
-		}
-		return byPath[e.Path]
-	}
-	if e.Staged {
-		if s := lookup(stagedByPath, stagedByRename); s != nil {
-			mergeEntry(e, s)
-		}
-	}
-	if e.Unstaged {
-		if s := lookup(unstagedByPath, unstagedByRename); s != nil {
-			mergeEntry(e, s)
-		}
 	}
 }
 

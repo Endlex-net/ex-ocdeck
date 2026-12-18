@@ -349,7 +349,7 @@ describe('工作台集成（tabstrip 点击 → 生成 → 消费全链路）', 
       tabButton(container, 'shell 1').click();
     });
     await act(async () => {
-      tabButton(container, 'Git').click();
+      tabButton(container, 'Review').click();
     });
     act(() => sess(1).emitState('connected'));
     expect(sess(1).focusCalls).toBe(0);
@@ -385,7 +385,7 @@ describe('工作台集成（tabstrip 点击 → 生成 → 消费全链路）', 
     act(() => sess(0).emitState('connected'));
     act(() => sess(1).emitState('connected'));
     await act(async () => {
-      tabButton(container, 'Git').click();
+      tabButton(container, 'Review').click();
     });
     await act(async () => {
       tabButton(container, '设置').click();

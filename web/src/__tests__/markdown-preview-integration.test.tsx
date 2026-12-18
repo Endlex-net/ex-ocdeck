@@ -18,7 +18,6 @@ vi.mock('../api', () => ({
   api: {
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
-    gitCommit: vi.fn(),
     gitPush: vi.fn(),
     gitFileRead: vi.fn(),
     gitFileWrite: vi.fn(),
@@ -52,6 +51,8 @@ function makeMdDiff(over: Partial<GitDiffResult>): GitDiffResult {
     newMode: '100644',
     isBinary: false,
     truncated: false,
+    fingerprint: 'fp',
+    reviewState: 'unreviewed',
     ...over,
   };
 }
@@ -90,8 +91,6 @@ function renderViewer(over: ViewerOptions) {
     <DiffViewer
       diff={over.diff}
       path={over.path ?? 'a.md'}
-      sourceRef=""
-      untracked={false}
       annotations={[]}
       onCreateAnnotation={over.onCreateAnnotation ?? (async () => {})}
       editIO={over.editIO}
@@ -731,29 +730,29 @@ describe('GitPanel 集成：预览选择不跨文件保留（D3）', () => {
     const files: GitFileEntry[] = [
       {
         path: 'doc/a.md',
-        x: 'M',
-        y: ' ',
-        staged: false,
-        unstaged: true,
-        untracked: false,
         additions: 1,
         deletions: 1,
         isBinary: false,
+        reviewState: 'unreviewed',
+        committedAhead: false,
       },
       {
         path: 'doc/b.md',
-        x: 'M',
-        y: ' ',
-        staged: false,
-        unstaged: true,
-        untracked: false,
         additions: 1,
         deletions: 1,
         isBinary: false,
+        reviewState: 'unreviewed',
+        committedAhead: false,
       },
     ];
-    gitStatusMock.mockResolvedValue({ branch: 'main', files });
-    gitDiffMock.mockImplementation((_taskID, _ref, path) => {
+    gitStatusMock.mockResolvedValue({
+      branch: 'main',
+      masterAvailable: true,
+      masterRef: '',
+      masterShortOid: '',
+      files,
+    });
+    gitDiffMock.mockImplementation((_taskID, path) => {
       const content =
         path === 'doc/a.md'
           ? makeMdDiff({})

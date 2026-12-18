@@ -19,7 +19,6 @@ vi.mock('../api', () => ({
   api: {
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
-    gitCommit: vi.fn(),
     gitPush: vi.fn(),
     listAnnotations: vi.fn(async () => ({
       annotations: [],
@@ -50,14 +49,11 @@ const reportActivityMock = vi.mocked(
 
 const entry: GitFileEntry = {
   path: 'a.ts',
-  x: 'M',
-  y: ' ',
-  staged: false,
-  unstaged: true,
-  untracked: false,
+  committedAhead: false,
   additions: 1,
   deletions: 0,
   isBinary: false,
+  reviewState: 'unreviewed',
 };
 
 const diff: GitDiffResult = {
@@ -69,6 +65,8 @@ const diff: GitDiffResult = {
   newMode: '100644',
   isBinary: false,
   truncated: false,
+  fingerprint: 'fp',
+  reviewState: 'unreviewed',
 };
 
 async function until(cond: () => boolean, timeoutMs = 4000) {
@@ -129,7 +127,7 @@ function mountWithFakeClock(taskID = 't1') {
 beforeEach(() => {
   vi.clearAllMocks();
   stubMatchMedia(false);
-  gitStatusMock.mockResolvedValue({ branch: 'main', files: [entry] });
+  gitStatusMock.mockResolvedValue({ branch: 'main', masterAvailable: true, masterRef: '', masterShortOid: '', files: [entry] });
   gitDiffMock.mockResolvedValue(diff);
 });
 

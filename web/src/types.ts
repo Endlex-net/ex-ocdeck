@@ -210,22 +210,57 @@ export interface ActiveSessionItem {
   attention?: Attention;
 }
 
-/** GET /tasks/:id/git/status 文件条目。x/y 为 git status --short 双字母状态码。 */
+/** diff 审阅三态（review-mode P0 契约 §2.1）。 */
+export type ReviewState = 'unreviewed' | 'reviewed' | 'outdated';
+
+/** 审阅视图/作用域（契约 §2.2）：task=任务变更（merge-base→工作区），working=未提交（HEAD→工作区）；
+ *  master=与 master 对比（master 类分支当前 tip→工作区，master-view 契约 M1）。 */
+export type ReviewScope = 'task' | 'working' | 'master';
+
+/** GET /tasks/:id/git/status 文件条目（契约 §2.4.1）：每路径唯一一行。
+ *  committedAhead 仅 view=task 有意义：HEAD blob 与 merge-base blob 不同。 */
 export interface GitFileEntry {
   path: string;
-  x: string;
-  y: string;
-  staged: boolean;
-  unstaged: boolean;
-  untracked: boolean;
   additions: number;
   deletions: number;
   isBinary: boolean;
+  reviewState: ReviewState;
+  committedAhead: boolean;
 }
 
+/** GET /tasks/:id/git/status 响应：三字段每个视图均返回（master-view M1）。
+ *  masterAvailable=false（仓库无 master/main 基线）时 masterRef/masterShortOid 为空串；
+ *  masterRef 为实际解析到的全限定 ref（如 refs/remotes/origin/master），展示时取短名。 */
 export interface GitStatus {
   branch: string;
   files: GitFileEntry[];
+  masterAvailable: boolean;
+  masterRef: string;
+  masterShortOid: string;
+}
+
+/** POST /tasks/:id/git/discard 响应（契约 §2.4.1）。 */
+export interface GitDiscardResult {
+  mode: 'restore' | 'delete';
+  clearedAnnotations: number;
+}
+
+/** GET /tasks/:id/git/human-ops 条目（契约 §2.4.1）：diffstat 无法计算时为空串。 */
+export interface HumanOp {
+  path: string;
+  opType: 'edit' | 'discard';
+  discardMode: '' | 'restore' | 'delete';
+  diffstat: string;
+  updatedAt: number;
+}
+
+export interface HumanOpsResult {
+  ops: HumanOp[];
+}
+
+/** 项目级文件屏蔽规则（契约 §2.5.3）：逐行 gitignore 子集 glob。 */
+export interface ReviewIgnoreResult {
+  patterns: string[];
 }
 
 /** GET /tasks/:id/git/diff 响应（codemirror-git-diff spec「文件 diff 查看」）。
@@ -242,21 +277,19 @@ export interface GitDiffResult {
   newMode: string;
   isBinary: boolean;
   truncated: boolean;
+  /** 当前条目视图指纹（review-mode P0 契约 §1.2），作为 PUT reviewed 的 expectedFingerprint。 */
+  fingerprint: string;
+  reviewState: ReviewState;
 }
 
-/** GET /tasks/:id/git/branch-diff/files 条目（git-page-enhancements D2/D3）。 */
-export interface GitBranchDiffFileEntry {
+/** GET /tasks/:id/git/files 条目（review-mode P0 契约 §2.3）：浏览模式全仓路径，无审阅语义。 */
+export interface GitRepoFileEntry {
   path: string;
-  additions: number;
-  deletions: number;
-  isBinary: boolean;
 }
 
-/** GET /tasks/:id/git/branch-diff/files 响应：baseRef 为用户输入原值；
- *  MUST NOT 携带 headOID/mergeBaseOID 等裸 OID 字段（D2 信任边界）。 */
-export interface GitBranchDiffFilesResult {
-  baseRef: string;
-  files: GitBranchDiffFileEntry[];
+/** GET /tasks/:id/git/files 响应：已跟踪 + 未跟踪非忽略文件，合并排序。 */
+export interface GitRepoFilesResult {
+  files: GitRepoFileEntry[];
 }
 
 export interface EnvVar {
@@ -479,8 +512,6 @@ export interface Annotation {
   id: string;
   path: string;
   side: DiffSide;
-  ref: string;
-  untracked: boolean;
   startLine: number;
   endLine: number;
   snapshotStartLine: number;
@@ -499,8 +530,6 @@ export interface SubmissionItem {
   annotationId: string;
   path: string;
   side: DiffSide;
-  ref: string;
-  untracked: boolean;
   startLine: number;
   endLine: number;
   snapshotStartLine: number;
@@ -540,8 +569,6 @@ export interface AnnotationsListResponse {
 export interface AnnotationCreateInput {
   path: string;
   side: DiffSide;
-  ref: string;
-  untracked: boolean;
   startLine: number;
   endLine: number;
   snapshotStartLine: number;
@@ -549,6 +576,9 @@ export interface AnnotationCreateInput {
   snapshot: string;
   comment: string;
 }
+
+/** 提交类型（契约 §2.4.1）：review 缺省；commit/human_ops 允许零批注。 */
+export type SubmissionType = 'review' | 'commit' | 'human_ops';
 
 /** 提交批次条目（submissionItemReq）：id + revision（1..MaxInt64 JSON 整数）。 */
 export interface SubmissionAnnotationRef {

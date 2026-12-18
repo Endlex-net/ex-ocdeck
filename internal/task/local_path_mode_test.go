@@ -1668,7 +1668,7 @@ func TestGitOps_LocalPath_GatePassesAndOperatesOnProjectDir(t *testing.T) {
 	m := newTestManager(t, store, newMockProc(), newMockWorktree(), newMockOC(true))
 
 	// GitStatus：放行，分支名与项目目录当前 checkout 一致。
-	status, err := m.GitStatus(context.Background(), "t1")
+	status, err := m.GitStatus(context.Background(), "t1", application.ReviewScopeWorking)
 	if err != nil {
 		t.Fatalf("GitStatus local-path: %v, want nil（门禁放行）", err)
 	}
@@ -1680,7 +1680,7 @@ func TestGitOps_LocalPath_GatePassesAndOperatesOnProjectDir(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(projDir, "README.md"), []byte("changed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	diff, derr := m.GitDiff(context.Background(), "t1", "", "README.md", false)
+	diff, derr := m.GitDiff(context.Background(), "t1", application.ReviewScopeWorking, "README.md")
 	if derr != nil {
 		t.Fatalf("GitDiff local-path unstaged: %v, want nil（门禁放行）", derr)
 	}
@@ -1716,7 +1716,7 @@ func TestGitOps_LocalPath_GatePassesAndOperatesOnProjectDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	adapter := NewDiffSourcePortAdapter(m)
-	srcs := []diffreview.DiffSource{{Path: "README.md", Untracked: false}}
+	srcs := []diffreview.DiffSource{{Path: "README.md"}}
 	callbacks := 0
 	var gotResult diffreview.DiffSourceResult
 	if rerr := adapter.ReadLocked(context.Background(), "t1", srcs, func(src diffreview.DiffSource, result diffreview.DiffSourceResult, err error) error {
@@ -1751,7 +1751,7 @@ func TestGitOps_LocalPath_DetachedHead_PushFailsStatusBranchEmpty(t *testing.T) 
 	seedLocalPathRepoTask(store, "t1", "p1", projDir)
 	m := newTestManager(t, store, newMockProc(), newMockWorktree(), newMockOC(true))
 
-	status, err := m.GitStatus(context.Background(), "t1")
+	status, err := m.GitStatus(context.Background(), "t1", application.ReviewScopeWorking)
 	if err != nil {
 		t.Fatalf("GitStatus detached: %v, want nil（status 不阻断）", err)
 	}
@@ -1773,7 +1773,7 @@ func TestGitOps_IllegalCombo_FailClosed(t *testing.T) {
 		Status: StatusSuspended, WorktreePath: projDir, InitStatus: InitStatusNone, Mode: TaskModeWorktree}
 	m := newTestManager(t, store, newMockProc(), newMockWorktree(), newMockOC(true))
 
-	if _, err := m.GitStatus(context.Background(), "t1"); !isOpErrCode(err, codeInternal) {
+	if _, err := m.GitStatus(context.Background(), "t1", application.ReviewScopeWorking); !isOpErrCode(err, codeInternal) {
 		t.Fatalf("GitStatus dir+worktree: err = %v, want internal", err)
 	}
 }
@@ -1820,7 +1820,7 @@ func TestFileEdit_LocalPath_ReadWriteOnProjectDir(t *testing.T) {
 	res, werr := adapter.Write(context.Background(), "t1", diffreview.FileEditWriteRequest{
 		Path: "README.md", Content: newContent, BaseHash: baseHash,
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
-	})
+	}, noopHumanEditRecorder)
 	if werr != nil {
 		t.Fatalf("Write local-path: %v, want nil（写回落盘到项目目录）", werr)
 	}
@@ -1850,7 +1850,7 @@ func TestFileEdit_LocalPath_ReadWriteOnProjectDir(t *testing.T) {
 	_, werr = dirAdapter.Write(context.Background(), "t2", diffreview.FileEditWriteRequest{
 		Path: "README.md", Content: "x\n", BaseHash: diffreview.SHA256Hex([]byte("init\n")),
 		LineEnding: diffreview.LineEndingLF, BaseMode: "0644",
-	})
+	}, noopHumanEditRecorder)
 	if !isOpErrCode(werr, codeInvalidInput) {
 		t.Errorf("dir Write: err = %v, want codeInvalidInput（dir 项目非 git 仓库，既有语义）", werr)
 	}

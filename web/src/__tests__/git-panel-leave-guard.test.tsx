@@ -15,7 +15,6 @@ vi.mock('../api', () => ({
   api: {
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
-    gitCommit: vi.fn(),
     gitPush: vi.fn(),
     listAnnotations: vi.fn(async () => ({
       annotations: [],
@@ -24,6 +23,7 @@ vi.mock('../api', () => ({
     listSubmissions: vi.fn(async () => ({ queue: [], history: [], failures: [] })),
     gitFileRead: vi.fn(),
     gitFileWrite: vi.fn(),
+    gitHumanOps: vi.fn(async () => ({ ops: [] })),
     reportActivity: vi.fn(),
   },
   ApiError: class ApiError extends Error {
@@ -46,14 +46,11 @@ const gitFileWriteMock = vi.mocked(
 
 const entry: GitFileEntry = {
   path: 'a.ts',
-  x: 'M',
-  y: ' ',
-  staged: false,
-  unstaged: true,
-  untracked: false,
+  committedAhead: false,
   additions: 1,
   deletions: 0,
   isBinary: false,
+  reviewState: 'unreviewed',
 };
 
 const diff: GitDiffResult = {
@@ -65,6 +62,8 @@ const diff: GitDiffResult = {
   newMode: '100644',
   isBinary: false,
   truncated: false,
+  fingerprint: 'fp',
+  reviewState: 'unreviewed',
 };
 
 async function until(cond: () => boolean, timeoutMs = 4000) {
@@ -131,7 +130,7 @@ async function clickRefresh(container: HTMLElement) {
 beforeEach(() => {
   vi.clearAllMocks();
   stubMatchMedia(false);
-  gitStatusMock.mockResolvedValue({ branch: 'main', files: [entry] });
+  gitStatusMock.mockResolvedValue({ branch: 'main', masterAvailable: true, masterRef: '', masterShortOid: '', files: [entry] });
   gitDiffMock.mockResolvedValue(diff);
   gitFileReadMock.mockResolvedValue({
     editable: true,
@@ -159,7 +158,7 @@ describe('F11：loadStatus 清视图前过离开守卫', () => {
     act(() => {
       view.dispatch({ changes: { from: view.state.doc.length, insert: 'd\n' } });
     });
-    gitStatusMock.mockResolvedValue({ branch: 'main', files: [] });
+    gitStatusMock.mockResolvedValue({ branch: 'main', masterAvailable: true, masterRef: '', masterShortOid: '', files: [] });
     await clickRefresh(container);
     // 离开事务先 flush：最新文本必须写出
     await until(() => gitFileWriteMock.mock.calls.length >= 2);
@@ -180,7 +179,7 @@ describe('F11：loadStatus 清视图前过离开守卫', () => {
     // 写回 409 → 阻塞横幅
     await until(() => container.textContent?.includes('保存冲突') ?? false, 6000);
     // 文件从 status 消失 + 刷新：离开守卫拒绝（阻塞未解决）→ 视图保留
-    gitStatusMock.mockResolvedValue({ branch: 'main', files: [] });
+    gitStatusMock.mockResolvedValue({ branch: 'main', masterAvailable: true, masterRef: '', masterShortOid: '', files: [] });
     await clickRefresh(container);
     await flushUI();
     expect(container.querySelector('.git-diff-header')).not.toBeNull();
@@ -203,6 +202,8 @@ function makeDiffFor(path: string): GitDiffResult {
     newMode: '100644',
     isBinary: false,
     truncated: false,
+    fingerprint: 'fp',
+    reviewState: 'unreviewed',
   };
 }
 
@@ -221,7 +222,7 @@ const isEditing = (container: HTMLElement) =>
 
 describe('批注 3：编辑/查看模式跨文件保持', () => {
   beforeEach(() => {
-    gitStatusMock.mockResolvedValue({ branch: 'main', files: [entry, entryB] });
+    gitStatusMock.mockResolvedValue({ branch: 'main', masterAvailable: true, masterRef: '', masterShortOid: '', files: [entry, entryB] });
     gitDiffMock.mockImplementation(async (_t: string, _ref: string, path: string) =>
       makeDiffFor(path),
     );

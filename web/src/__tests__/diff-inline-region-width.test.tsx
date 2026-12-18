@@ -24,6 +24,8 @@ function makeDiff(over: Partial<GitDiffResult>): GitDiffResult {
     newMode: '100644',
     isBinary: false,
     truncated: false,
+    fingerprint: 'fp',
+    reviewState: 'unreviewed',
     ...over,
   };
 }
@@ -112,8 +114,6 @@ describe('内联批注区宿主样式（不换行长行）', () => {
       <DiffViewer
         diff={makeDiff({})}
         path="a.ts"
-        sourceRef=""
-        untracked={false}
         annotations={[]}
         onCreateAnnotation={onCreateAnnotation}
         onLocateAnnotations={() => {}}
@@ -169,8 +169,6 @@ describe('内联批注区宿主样式（不换行长行）', () => {
       <DiffViewer
         diff={makeDiff({})}
         path="a.ts"
-        sourceRef=""
-        untracked={false}
         annotations={[]}
         onCreateAnnotation={onCreateAnnotation}
         onLocateAnnotations={() => {}}

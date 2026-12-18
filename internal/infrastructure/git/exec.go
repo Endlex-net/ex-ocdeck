@@ -31,6 +31,10 @@ var allowedSubcommands = map[string]struct{}{
 	"show":     {},
 	"ls-tree":  {},
 	"show-ref": {},
+	// master 视图基线解析：单次 for-each-ref 取全部候选 ref（master-view-and-rename-contract §M1.2）。
+	"for-each-ref": {},
+	// 契约 §4 单文件撤销：仅工作区还原（restore --source --worktree），不动 index。
+	"restore": {},
 }
 
 // execOutputLimit 是单次命令 stdout/stderr 的硬上限。
