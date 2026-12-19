@@ -94,6 +94,15 @@ function ancestorDirKeys(path: string): string[] {
   return dirs.map((_, i) => dirs.slice(0, i + 1).join('/'));
 }
 
+/** 待审列表中盖章文件的下一个目标：优先之后第一个，否则之前最近一个；无其他待审则 null。
+ *  list 为待审视图（已过滤已审，outdated 计入）。 */
+function nextPendingPath(list: GitFileEntry[], path: string): string | null {
+  const i = list.findIndex((r) => r.path === path);
+  if (i === -1) return null;
+  if (i + 1 < list.length) return list[i + 1].path;
+  return i > 0 ? list[i - 1].path : null;
+}
+
 /** 头部文件路径：点击复制完整仓库相对路径；反馈文案替换路径本身，PATH_COPY_FLASH_MS 后恢复。 */
 function CopyablePath({ path }: { path: string }) {
   const [flash, setFlash] = useState('');
@@ -572,7 +581,8 @@ export function GitPanel({
     }
   };
 
-  /** diff 头部「标记已审」（契约 §3.2）：reviewed 态取消；其余态盖章并携带打开时的 fingerprint，409 刷新并提示。 */
+  /** diff 头部「标记已审」（契约 §3.2）：reviewed 态取消；其余态盖章并携带打开时的 fingerprint，409 刷新并提示。
+   *  待审筛选下盖章成功后接续打开下一个待审文件；盖章只改变本文件审阅态，故沿用盖章前的待审列表 rows 计算目标。 */
   const toggleReviewed = async (scope: ReviewScope, path: string, d: GitDiffResult) => {
     const gen = genRef.current;
     setOpError('');
@@ -591,6 +601,10 @@ export function GitPanel({
     }
     if (!isCurrent(gen)) return;
     await refreshReview();
+    // 取消标记、全部模式、或刷新期间用户已切走选中文件时不跳转
+    if (d.reviewState === 'reviewed' || filter !== 'pending' || !isCurrent(gen) || selFileRef.current !== path) return;
+    const next = nextPendingPath(rows, path);
+    if (next) await openDiff(next);
   };
 
   /** 行首审阅圆圈（契约 §3.1）：未审态打开文件（不盖章）；已审/需重审态取消标记。 */
