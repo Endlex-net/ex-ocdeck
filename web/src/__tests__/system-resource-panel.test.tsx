@@ -89,6 +89,24 @@ describe('SettingsPage 资源子标签', () => {
     expect(container.textContent).toContain('采集于');
   });
 
+  it('内存达到 GB 级别时换单位显示', async () => {
+    vi.mocked(api.getSystemProcesses).mockResolvedValue({
+      collectedAt: snapshot.collectedAt,
+      processes: [
+        { name: 'ocdeck-server', category: 'self', pid: 101, rssBytes: Math.floor(1.3 * 1024 * MIB), cpuPercent: 1, status: 'running' },
+        { name: 'opencode service', category: 'opencode', pid: 303, rssBytes: 2 * 1024 * MIB, cpuPercent: 1, status: 'running' },
+      ],
+    });
+    const { container } = mountPanel();
+    await settle();
+
+    expect(container.textContent).toContain('1.3 GB');
+    expect(container.textContent).toContain('2.0 GB');
+    // 合计 3.3 GB 同样换单位，且不再出现 GB 级数值的 MB 表达
+    expect(container.textContent).toContain('3.3 GB');
+    expect(container.textContent).not.toContain('3,379.2 MB');
+  });
+
   it('缺进程是正常空态，不渲染错误告警', async () => {
     vi.mocked(api.getSystemProcesses).mockResolvedValue({ collectedAt: snapshot.collectedAt, processes: [snapshot.processes[0]] });
     const { container } = mountPanel();

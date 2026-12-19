@@ -18,6 +18,8 @@ const number1 = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maxim
 
 function formatRSS(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  const gib = 1024 * 1024 * 1024;
+  if (bytes >= gib) return `${number1.format(bytes / gib)} GB`;
   return `${number1.format(bytes / (1024 * 1024))} MB`;
 }
 
