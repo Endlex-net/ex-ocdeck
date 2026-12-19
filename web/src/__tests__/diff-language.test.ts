@@ -78,6 +78,100 @@ describe('loadLanguage（映射表唯一清单，动态加载）', () => {
     host.remove();
   });
 
+  it('Go Darcula：函数、类型、参数与局部变量按词法语义分类', async () => {
+    const { EditorView } = await import('@codemirror/view');
+    const { readOnlyExtensions } = await import('../components/editor/extensions');
+    const lang = await loadLanguage('review_ignore_config.go');
+    expect(lang).not.toBeNull();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = new EditorView({
+      parent: host,
+      doc: `package api
+
+func (s *Server) SetReviewIgnoreStore(store *reviewignore.Store) {
+	s.reviewIgnoreCfg = store
+}
+func (s *Server) handleGetReviewIgnoreConfig(w http.ResponseWriter, r *http.Request) {
+	writeJSONBody(w, http.StatusOK, reviewIgnoreDTO{Patterns: s.reviewIgnoreCfg.Patterns()})
+}
+func (s *Server) handlePutReviewIgnoreConfig(w http.ResponseWriter, r *http.Request) {
+	var req reviewIgnoreDTO
+	if err := decodeJSON(r, &req); err != nil { return }
+	patterns, err := s.reviewIgnoreCfg.Put(req.Patterns)
+	if _, err := reviewignore.Normalize(req.Patterns); err != nil {
+		NewError(CodeInvalidInput, err.Error())
+	}
+	fn := func() *Server { return nil }
+	_, _ = patterns, fn
+}
+func caller(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/config/review-ignore", s.handleGetReviewIgnoreConfig)
+	writeJSONBody()
+}
+`,
+      extensions: [...readOnlyExtensions, lang!],
+    });
+    await new Promise((r) => setTimeout(r, 200));
+
+    const declarations = [...host.querySelectorAll('.tok-definition')].map((el) => el.textContent);
+    expect(declarations).toEqual([
+      'SetReviewIgnoreStore',
+      'handleGetReviewIgnoreConfig',
+      'handlePutReviewIgnoreConfig',
+      'caller',
+    ]);
+
+    const variables = [...host.querySelectorAll('.tok-variableName')];
+    for (const call of ['writeJSONBody', 'HandleFunc', 'decodeJSON', 'Normalize', 'NewError', 'Put', 'Patterns', 'Error']) {
+      expect(
+        variables.some((el) => el.textContent === call && el.classList.contains('tok-function')),
+        `${call} 调用处使用函数色`,
+      ).toBe(true);
+    }
+    expect(
+      variables.some(
+        (el) => el.textContent === 'handleGetReviewIgnoreConfig' && el.classList.contains('tok-function') && !el.classList.contains('tok-definition'),
+      ),
+      '已声明方法作为方法值引用时也使用函数色',
+    ).toBe(true);
+
+    const typeNames = [...host.querySelectorAll('.tok-typeName')];
+    for (const type of ['Server', 'Store', 'ResponseWriter', 'Request', 'ServeMux', 'reviewIgnoreDTO']) {
+      expect(
+        typeNames.some((el) => el.textContent === type),
+        `${type} 使用类型色`,
+      ).toBe(true);
+    }
+    for (const local of ['s', 'store', 'w', 'r', 'req', 'err', 'patterns', 'fn', 'mux']) {
+      expect(
+        variables.some((el) => el.textContent === local && el.classList.contains('tok-local')),
+        `${local} 参数/局部变量使用斜体局部变量类`,
+      ).toBe(true);
+    }
+    expect(
+      variables
+        .filter((el) => el.textContent === 'Server')
+        .every((el) => el.classList.contains('tok-typeName') && !el.classList.contains('tok-definition')),
+      'receiver 与匿名函数返回类型均为类型，不标函数声明',
+    ).toBe(true);
+    for (const constant of ['StatusOK', 'CodeInvalidInput']) {
+      expect(
+        variables.some((el) => el.textContent === constant && !el.classList.contains('tok-typeName')),
+        `${constant} 常量不因大写开头误标类型`,
+      ).toBe(true);
+    }
+    expect(
+      variables.some(
+        (el) => el.textContent === 'Patterns' && !el.classList.contains('tok-function') && !el.classList.contains('tok-typeName'),
+      ),
+      '字段名不继承类型或函数色',
+    ).toBe(true);
+
+    view.destroy();
+    host.remove();
+  });
+
   it('未识别扩展名返回 null（纯文本降级，不报错）', async () => {
     expect(await loadLanguage('makefile')).toBeNull();
     expect(await loadLanguage('.gitignore')).toBeNull();

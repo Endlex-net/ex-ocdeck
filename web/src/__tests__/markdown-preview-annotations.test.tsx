@@ -986,13 +986,15 @@ describe('ora-13 F1: 源码/块级批注提交状态解耦（deferred 竞态）'
 
   function openSourceDraft(container: HTMLElement) {
     const view = editorViews(container)[0];
+    // 键盘扩选仅浮出胶囊，点击后才开草稿
     act(() => {
       view.dispatch({
         selection: { anchor: view.state.doc.line(1).from, head: view.state.doc.line(1).to },
+        userEvent: 'select',
       });
-      container
-        .querySelectorAll('.cm-line')[0]
-        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('.ann-pill')!.click();
     });
     expect(container.querySelector('.ann-inline')).toBeTruthy();
   }

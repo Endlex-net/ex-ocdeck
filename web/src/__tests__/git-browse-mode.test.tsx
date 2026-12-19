@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { GitPanel } from '../components/GitPanel';
+import { DEFAULT_REVIEW_UI } from '../components/git-review-ui';
 import { api } from '../api';
 import type { FileEditRead, GitDiffResult, GitFileEntry } from '../types';
 import { mount, stubMatchMedia } from './cm-test-env';
@@ -201,6 +202,149 @@ describe('review-mode P0 前端：浏览模式', () => {
     clickButton(container, '浏览');
     await until(() => dirLabels(container).length > 0);
     expect(vi.mocked(api.listAnnotations).mock.calls.length).toBe(before);
+    unmount();
+  });
+});
+
+// 变更↔浏览 文件定位保持：变更选中 → 浏览同路径定位打开；浏览打开 → 变更按列表恢复选中。
+describe('变更↔浏览 文件定位保持', () => {
+  const nativeScrollIntoView = Element.prototype.scrollIntoView;
+  const scrollIntoView = vi.fn();
+  const rowOf = (container: HTMLElement, path: string) =>
+    container.querySelector<HTMLElement>(`.git-file-path[aria-label="${path}"]`);
+  const clickLabel = (container: HTMLElement, label: string) => {
+    const el = container.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+    expect(el, label).toBeTruthy();
+    act(() => el!.click());
+  };
+  // 浏览只读头部（仅浏览模式渲染，带「只读」标记）；变更侧 diff 头部不含该标记
+  const browseOpened = (container: HTMLElement, path: string) => {
+    const headers = container.querySelectorAll<HTMLElement>('.git-diff-header');
+    const header = headers[headers.length - 1];
+    return !!header && header.textContent!.includes('只读') && header.textContent!.includes(path);
+  };
+  const BROWSE_PLACEHOLDER = '点击左侧文件以只读方式查看';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    stubMatchMedia(false);
+    Element.prototype.scrollIntoView = scrollIntoView;
+    vi.mocked(api.gitStatus).mockResolvedValue({
+      branch: 'main', masterAvailable: true, masterRef: '', masterShortOid: '',
+      files: [entry({ path: 'deep/nest/c.ts' }), entry({ path: 'src/a.ts' })],
+    });
+    vi.mocked(api.gitFiles).mockResolvedValue({
+      files: ['README.md', 'deep/nest/c.ts', 'src/a.ts', 'src/b.ts'].map((path) => ({ path })),
+    });
+    vi.mocked(api.gitDiff).mockResolvedValue(diffOf());
+    vi.mocked(api.gitFileRead).mockResolvedValue({
+      editable: true,
+      content: 'export const a = 1;\n',
+      baseHash: 'h',
+      lineEnding: 'lf',
+      hasBom: false,
+      mode: '100644',
+    });
+  });
+
+  afterEach(() => {
+    Element.prototype.scrollIntoView = nativeScrollIntoView;
+  });
+
+  it('变更选中后切浏览：同路径只读打开、祖先目录展开、行高亮并滚动到可见，变更 diff 不重取', async () => {
+    const { container, unmount } = mount(<GitPanel taskID="t1" active />);
+    await until(() => container.querySelector('.git-review-dot') !== null);
+    // 先在浏览中折叠 deep 与 deep/nest，使定位必须展开完整祖先链
+    clickButton(container, '浏览');
+    await until(() => dirLabels(container).includes('折叠 目录 deep'));
+    clickLabel(container, '折叠 目录 nest');
+    clickLabel(container, '折叠 目录 deep');
+    await until(() => dirLabels(container).includes('展开 目录 deep'));
+    clickButton(container, '变更');
+    await until(() => rowOf(container, 'deep/nest/c.ts') !== null);
+    act(() => rowOf(container, 'deep/nest/c.ts')!.click());
+    await until(() => container.querySelector('.git-diff-header')?.textContent?.includes('deep/nest/c.ts') ?? false);
+    const diffCalls = vi.mocked(api.gitDiff).mock.calls.length;
+    scrollIntoView.mockClear();
+
+    clickButton(container, '浏览');
+    await until(() => browseOpened(container, 'deep/nest/c.ts'));
+    expect(container.querySelector('.git-file-active .git-file-path')?.getAttribute('aria-label')).toBe('deep/nest/c.ts');
+    expect(dirLabels(container)).toEqual(expect.arrayContaining(['折叠 目录 deep', '折叠 目录 nest']));
+    await until(() => scrollIntoView.mock.calls.length > 0);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(vi.mocked(api.gitDiff).mock.calls.length).toBe(diffCalls);
+    expect(container.querySelector('.git-diff-header')?.textContent).toContain('deep/nest/c.ts');
+    unmount();
+  });
+
+  it('变更无选中时切浏览：不自动打开任何文件', async () => {
+    const { container, unmount } = mount(<GitPanel taskID="t1" active />);
+    await until(() => container.querySelector('.git-review-dot') !== null);
+    clickButton(container, '浏览');
+    await until(() => dirLabels(container).length > 0);
+    expect(api.gitFileRead).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(BROWSE_PLACEHOLDER);
+    expect(container.querySelector('.git-file-active')).toBeNull();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('选中文件不在浏览树中（如被屏蔽）：静默不打开、不报错', async () => {
+    vi.mocked(api.gitFiles).mockResolvedValue({ files: [{ path: 'README.md' }] });
+    const { container, unmount } = mount(<GitPanel taskID="t1" active />);
+    await until(() => rowOf(container, 'src/a.ts') !== null);
+    act(() => rowOf(container, 'src/a.ts')!.click());
+    await until(() => container.querySelector('.git-diff-header')?.textContent?.includes('src/a.ts') ?? false);
+    clickButton(container, '浏览');
+    await until(() => browseFileEl(container, 'README.md') !== null);
+    expect(container.textContent).toContain(BROWSE_PLACEHOLDER);
+    expect(container.querySelector('.git-file-active')).toBeNull();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('浏览打开的文件在变更列表中：切回变更后按该路径恢复选中并请求 diff', async () => {
+    const { container, unmount } = mount(<GitPanel taskID="t1" active />);
+    await until(() => container.querySelector('.git-review-dot') !== null);
+    clickButton(container, '浏览');
+    await until(() => browseFileEl(container, 'src/a.ts') !== null);
+    act(() => browseFileEl(container, 'src/a.ts')!.click());
+    await until(() => browseOpened(container, 'src/a.ts'));
+    clickButton(container, '变更');
+    await until(() => container.querySelector('.git-diff-header')?.textContent?.includes('src/a.ts') ?? false);
+    expect(api.gitDiff).toHaveBeenCalledWith('t1', 'src/a.ts', DEFAULT_REVIEW_UI.view);
+    unmount();
+  });
+
+  it('浏览打开的文件不在变更列表中：切回变更无动作', async () => {
+    const { container, unmount } = mount(<GitPanel taskID="t1" active />);
+    await until(() => container.querySelector('.git-review-dot') !== null);
+    clickButton(container, '浏览');
+    await until(() => browseFileEl(container, 'README.md') !== null);
+    act(() => browseFileEl(container, 'README.md')!.click());
+    await until(() => browseOpened(container, 'README.md'));
+    clickButton(container, '变更');
+    await until(() => container.querySelector('.git-review-dot') !== null);
+    expect(api.gitDiff).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('点击左侧文件查看 diff。');
+    unmount();
+  });
+
+  it('变更已有可见选中时切回：浏览侧打开的其他变更文件不覆盖变更选中', async () => {
+    const { container, unmount } = mount(<GitPanel taskID="t1" active />);
+    await until(() => rowOf(container, 'deep/nest/c.ts') !== null);
+    act(() => rowOf(container, 'deep/nest/c.ts')!.click());
+    await until(() => container.querySelector('.git-diff-header')?.textContent?.includes('deep/nest/c.ts') ?? false);
+    clickButton(container, '浏览');
+    await until(() => browseFileEl(container, 'src/a.ts') !== null);
+    act(() => browseFileEl(container, 'src/a.ts')!.click());
+    await until(() => browseOpened(container, 'src/a.ts'));
+    const diffCalls = vi.mocked(api.gitDiff).mock.calls.length;
+    clickButton(container, '变更');
+    await until(() => container.querySelector('.git-review-dot') !== null);
+    expect(vi.mocked(api.gitDiff).mock.calls.length).toBe(diffCalls);
+    expect(container.querySelector('.git-diff-header')?.textContent).toContain('deep/nest/c.ts');
     unmount();
   });
 });

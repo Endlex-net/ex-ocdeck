@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 
 /**
- * Review 文件树图标：24x24 内联 SVG，以实色几何形保证 16px 下的辨识度。
- * 文件类型色是装饰信息，不作为状态或无障碍标签；文件名仍由调用方提供。
+ * Review 文件树图标：统一的文档轮廓与单色符号，按 16px 渲染尺寸设计。
+ * 配色由 design-system.css 的明暗主题 token 提供；几何图形不随主题分叉。
+ * 1.5 单位的主轮廓在实际显示时为 1px；文件名仍由调用方提供。
  */
 export type FileIconKind =
   | 'go'
@@ -60,60 +61,92 @@ function FileSvg({ kind, className = '', children }: FileSvgProps) {
   );
 }
 
-function Document({ children, color = '#91A3B8' }: { children?: ReactNode; color?: string }) {
+const COLORS = {
+  go: 'var(--file-icon-go)',
+  markdown: 'var(--file-icon-markdown)',
+  json: 'var(--file-icon-json)',
+  yaml: 'var(--file-icon-yaml)',
+  sql: 'var(--file-icon-sql)',
+  typescript: 'var(--file-icon-typescript)',
+  css: 'var(--file-icon-css)',
+  html: 'var(--file-icon-html)',
+  toml: 'var(--file-icon-toml)',
+  file: 'var(--file-icon-file)',
+  folder: 'var(--file-icon-folder)',
+} as const;
+
+/** 所有文件共用同一剪影、折角和底色，避免不同类型切换视觉语言。 */
+function Document({ children, color = COLORS.file }: { children?: ReactNode; color?: string }) {
   return (
     <>
-      <path fill={color} d="M4 2.5h10l6 6v13H4z" />
-      <path fill="#596B80" d="M14 2.5v6h6z" />
+      <path
+        fill="var(--file-icon-document-fill)"
+        stroke={color}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        d="M4.5 2.5h9.5l5.5 5.5v13.5h-15z"
+      />
+      <path
+        stroke={color}
+        strokeOpacity=".55"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        d="M14 2.5V8h5.5"
+      />
       {children}
     </>
   );
 }
 
-function GoMark() {
-  return (
-    <>
-      <ellipse cx="6.1" cy="7" rx="3.2" ry="3.8" fill="#00ADD8" />
-      <ellipse cx="17.9" cy="7" rx="3.2" ry="3.8" fill="#00ADD8" />
-      <path
-        fill="#00ADD8"
-        d="M12 3.2c-4.9 0-7.7 3.1-7.7 8.2v3.4c0 4.1 3.1 6.4 7.7 6.4s7.7-2.3 7.7-6.4v-3.4c0-5.1-2.8-8.2-7.7-8.2z"
-      />
-      <ellipse cx="9.2" cy="9.3" rx="2.1" ry="2.5" fill="#E8F7FA" />
-      <ellipse cx="14.8" cy="9.3" rx="2.1" ry="2.5" fill="#E8F7FA" />
-      <ellipse cx="9.5" cy="9.6" rx=".8" ry="1.2" fill="#173042" />
-      <ellipse cx="14.5" cy="9.6" rx=".8" ry="1.2" fill="#173042" />
-      <path fill="#BEE8EF" d="M7.1 13.2c0-1.7 2.2-2.5 4.9-2.5s4.9.8 4.9 2.5-1.8 4.1-4.9 4.1-4.9-2.4-4.9-4.1z" />
-      <path fill="#173042" d="M10.2 12.1h3.6v1.3h-3.6z" />
-      <path fill="#FFF" d="M10.4 14.6h1.5v2.1h-1.5zm1.7 0h1.5v2.1h-1.5z" />
-    </>
-  );
-}
+/* Menlo Bold 的真实字形轮廓：小尺寸下不依赖字体加载，也不会向文件行注入文本。 */
+const GO_GLYPH =
+  'M10.5 15.08V13.9H9.66V12.87H11.57V15.71Q11.22 16.01 10.79 16.16Q10.37 16.32 9.88 16.32Q8.68 16.32 8.02 15.48Q7.37 14.65 7.37 13.11Q7.37 11.54 8.03 10.71Q8.69 9.89 9.94 9.89Q10.31 9.89 10.68 9.99Q11.04 10.1 11.35 10.3V11.66Q11.09 11.32 10.76 11.16Q10.43 10.99 10.03 10.99Q9.33 10.99 8.99 11.51Q8.64 12.04 8.64 13.11Q8.64 14.14 8.97 14.68Q9.3 15.22 9.94 15.22Q10.13 15.22 10.27 15.18Q10.41 15.15 10.5 15.08ZM14.56 10.99Q14.09 10.99 13.87 11.49Q13.66 11.99 13.66 13.11Q13.66 14.22 13.87 14.72Q14.09 15.22 14.56 15.22Q15.03 15.22 15.25 14.72Q15.46 14.22 15.46 13.11Q15.46 11.99 15.25 11.49Q15.03 10.99 14.56 10.99ZM12.38 13.11Q12.38 11.52 12.93 10.7Q13.48 9.89 14.56 9.89Q15.64 9.89 16.19 10.7Q16.74 11.52 16.74 13.11Q16.74 14.69 16.19 15.51Q15.64 16.32 14.56 16.32Q13.48 16.32 12.93 15.51Q12.38 14.69 12.38 13.11Z';
+const M_GLYPH =
+  'M9.34 9.7H11.1L12 12.99L12.89 9.7H14.66V17.2H13.39V11.19L12.6 14.47H11.41L10.61 11.19V17.2H9.34Z';
+const TS_GLYPH =
+  'M10.05 16.5H8.83V11.37H7.25V10.3H11.63V11.37H10.05ZM14.12 13.78Q13.19 13.43 12.86 13.04Q12.54 12.65 12.54 11.99Q12.54 11.15 13.08 10.67Q13.62 10.19 14.56 10.19Q14.99 10.19 15.41 10.29Q15.84 10.38 16.26 10.57V11.77Q15.87 11.49 15.46 11.35Q15.05 11.2 14.65 11.2Q14.21 11.2 13.97 11.38Q13.74 11.56 13.74 11.89Q13.74 12.15 13.91 12.32Q14.08 12.48 14.63 12.69L15.16 12.89Q15.9 13.16 16.26 13.61Q16.61 14.07 16.61 14.76Q16.61 15.69 16.06 16.16Q15.5 16.62 14.38 16.62Q13.92 16.62 13.46 16.51Q12.99 16.4 12.56 16.18V14.92Q13.05 15.27 13.51 15.44Q13.97 15.61 14.42 15.61Q14.87 15.61 15.12 15.4Q15.37 15.2 15.37 14.83Q15.37 14.55 15.2 14.34Q15.04 14.13 14.72 14.01Z';
+const TOML_GLYPH =
+  'M10.05 16.5H8.83V11.37H7.25V10.3H11.63V11.37H10.05ZM12.37 14.29H16.75V15.27H12.37ZM12.37 12.4H16.75V13.38H12.37Z';
 
-function GearMark({ color = '#718399' }: { color?: string }) {
+function HashMark({ color }: { color: string }) {
   return (
-    <>
-      <path
-        fill={color}
-        d="M15.3 10h3.2l.4 2 1.5.9 1.9-.8 1.6 2.7-1.3 1.4v1.8l1.3 1.4-1.6 2.7-1.9-.8-1.5.9-.4 2h-3.2l-.4-2-1.5-.9-1.9.8-1.6-2.7 1.3-1.4v-1.8l-1.3-1.4 1.6-2.7 1.9.8 1.5-.9z"
-      />
-      <circle cx="16.9" cy="17.1" r="2.1" fill="#AFC1D1" />
-    </>
+    <path
+      stroke={color}
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      d="m10 10-.8 8m5.3-8-.8 8M7.5 12.2h9M7.2 15.8h9"
+    />
   );
 }
 
 function GoIcon({ kind, className }: { kind: 'go' | 'go-test'; className?: string }) {
   return (
     <FileSvg kind={kind} className={className}>
-      <GoMark />
-      {kind === 'go-test' && (
+      <Document color={COLORS.go}>
         <path
-          d="m18.1 13.8 4.4 4.4-4.4 4.4-4.4-4.4z"
-          fill="#E5534B"
-          stroke="#26313D"
-          strokeWidth="1.1"
-          strokeLinejoin="round"
+          fill={COLORS.go}
+          d={GO_GLYPH}
+          transform={kind === 'go-test' ? 'translate(-1 0)' : undefined}
         />
+      </Document>
+      {kind === 'go-test' && (
+        <>
+          <circle
+            cx="18"
+            cy="18"
+            r="3.8"
+            fill="var(--file-icon-test, #E5534B)"
+            stroke="var(--file-icon-test-edge, #0D1117)"
+            strokeWidth="1"
+          />
+          <path
+            d="m16.2 18 1.2 1.2 2.3-2.5"
+            stroke="var(--file-icon-test-mark, #0D1117)"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
       )}
     </FileSvg>
   );
@@ -122,9 +155,9 @@ function GoIcon({ kind, className }: { kind: 'go' | 'go-test'; className?: strin
 function GoModIcon({ className }: { className?: string }) {
   return (
     <FileSvg kind="go-mod" className={className}>
-      <Document color="#AFC1D1" />
-      <path fill="#00ADD8" d="M6.5 6h5v1.6h-5zm0 3h4v1.6h-4z" />
-      <GearMark />
+      <Document color={COLORS.go}>
+        <path fill={COLORS.go} d={M_GLYPH} />
+      </Document>
     </FileSvg>
   );
 }
@@ -132,14 +165,9 @@ function GoModIcon({ className }: { className?: string }) {
 function GoSumIcon({ className }: { className?: string }) {
   return (
     <FileSvg kind="go-sum" className={className}>
-      <Document color="#AFC1D1" />
-      <path fill="#00ADD8" d="M6.5 6h5v1.6h-5zm0 3h4v1.6h-4z" />
-      <path
-        fill="#6F8194"
-        fillRule="evenodd"
-        d="M12 14a4 4 0 0 1 8 0v2h2v6H10v-6h2v-2zm2 2h4v-2a2 2 0 0 0-4 0v2z"
-      />
-      <circle cx="16" cy="19" r="1" fill="#D9E3EB" />
+      <Document color={COLORS.go}>
+        <HashMark color={COLORS.go} />
+      </Document>
     </FileSvg>
   );
 }
@@ -147,9 +175,16 @@ function GoSumIcon({ className }: { className?: string }) {
 function MarkdownIcon({ className }: { className?: string }) {
   return (
     <FileSvg kind="markdown" className={className}>
-      <rect x="2.5" y="4" width="19" height="16" rx="2" fill="#519ABA" />
-      <path fill="#F2F6F8" d="M5 16V8h2.4l2.5 4.2L12.4 8h2.4v8h-2v-4.7l-2.9 4.4L7 11.3V16z" />
-      <path fill="#D8EDF3" d="M17.5 8h2v5h1.8l-2.8 3-2.8-3h1.8z" />
+      <Document color={COLORS.markdown}>
+        <path fill={COLORS.markdown} d={M_GLYPH} transform="translate(-2.7 0)" />
+        <path
+          stroke={COLORS.markdown}
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M15.4 10.3v5.8m-2.2-1.8 2.2 2.2 2.2-2.2"
+        />
+      </Document>
     </FileSvg>
   );
 }
@@ -157,8 +192,14 @@ function MarkdownIcon({ className }: { className?: string }) {
 function JsonIcon({ className }: { className?: string }) {
   return (
     <FileSvg kind="json" className={className}>
-      <Document color="#718399" />
-      <path fill="#F2C14E" d="M9.7 7H8v3.2c0 1-.4 1.5-1.4 1.8v1c1 .3 1.4.8 1.4 1.8V18h1.7v-3c0-.9-.3-1.6-.9-2 .6-.4.9-1.1.9-2zm4.6 0H16v3.2c0 1 .4 1.5 1.4 1.8v1c-1 .3-1.4.8-1.4 1.8V18h-1.7v-3c0-.9.3-1.6.9-2-.6-.4-.9-1.1-.9-2z" />
+      <Document color={COLORS.json}>
+        <path
+          stroke={COLORS.json}
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          d="M9.2 9.8h-.4c-1 0-1.5.7-1.5 1.7v.8c0 .9-.5 1.4-1.4 1.6.9.2 1.4.7 1.4 1.6v.8c0 1 .5 1.7 1.5 1.7h.4m5.6-8.2h.4c1 0 1.5.7 1.5 1.7v.8c0 .9.5 1.4 1.4 1.6-.9.2-1.4.7-1.4 1.6v.8c0 1-.5 1.7-1.5 1.7h-.4"
+        />
+      </Document>
     </FileSvg>
   );
 }
@@ -166,13 +207,19 @@ function JsonIcon({ className }: { className?: string }) {
 function YamlIcon({ className }: { className?: string }) {
   return (
     <FileSvg kind="yaml" className={className}>
-      <Document color="#8291A6" />
-      <g fill="#D0BFFF">
-        <circle cx="8" cy="8" r="1.3" />
-        <circle cx="8" cy="12" r="1.3" />
-        <circle cx="8" cy="16" r="1.3" />
-        <path d="M11 7h6v2h-6zm0 4h5v2h-5zm0 4h6v2h-6z" />
-      </g>
+      <Document color={COLORS.yaml}>
+        <g fill={COLORS.yaml}>
+          <circle cx="7.2" cy="10.3" r=".9" />
+          <circle cx="7.2" cy="14" r=".9" />
+          <circle cx="7.2" cy="17.7" r=".9" />
+        </g>
+        <path
+          stroke={COLORS.yaml}
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          d="M10 10.3h6.5M10 14h5M10 17.7h6.5"
+        />
+      </Document>
     </FileSvg>
   );
 }
@@ -180,9 +227,19 @@ function YamlIcon({ className }: { className?: string }) {
 function SqlIcon({ className }: { className?: string }) {
   return (
     <FileSvg kind="sql" className={className}>
-      <path fill="#4E9AAF" d="M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3v12c0 1.7-3.6 3-8 3s-8-1.3-8-3z" />
-      <ellipse cx="12" cy="6" rx="8" ry="3" fill="#79C6D5" />
-      <path fill="none" stroke="#B9E2E9" strokeWidth="1.3" d="M4 11c0 1.7 3.6 3 8 3s8-1.3 8-3M4 16c0 1.7 3.6 3 8 3s8-1.3 8-3" />
+      <Document color={COLORS.sql}>
+        <path
+          stroke={COLORS.sql}
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+          d="M7 10.3v6.4c0 1 2.2 1.8 5 1.8s5-.8 5-1.8v-6.4c0-1-2.2-1.8-5-1.8s-5 .8-5 1.8Z"
+        />
+        <path
+          stroke={COLORS.sql}
+          strokeWidth="1.4"
+          d="M7 10.3c0 1 2.2 1.8 5 1.8s5-.8 5-1.8M7 13.5c0 1 2.2 1.8 5 1.8s5-.8 5-1.8"
+        />
+      </Document>
     </FileSvg>
   );
 }
@@ -190,8 +247,9 @@ function SqlIcon({ className }: { className?: string }) {
 function TypeScriptIcon({ className }: { className?: string }) {
   return (
     <FileSvg kind="typescript" className={className}>
-      <rect x="2.5" y="2.5" width="19" height="19" rx="2.2" fill="#3178C6" />
-      <path fill="#FFF" d="M4.5 8h8v2.1H9.7V17H7.4v-6.9H4.5zm15.2.2v2.1h-4.3c-.5 0-.7.2-.7.5s.2.4.6.5l2.5.7c1.6.4 2.3 1.2 2.3 2.5 0 1.7-1.2 2.6-3.3 2.6h-4.4v-2.1h4.2c.5 0 .8-.2.8-.5s-.2-.4-.6-.5l-2.5-.7c-1.7-.5-2.4-1.3-2.4-2.6 0-1.6 1.2-2.5 3.2-2.5z" />
+      <Document color={COLORS.typescript}>
+        <path fill={COLORS.typescript} d={TS_GLYPH} />
+      </Document>
     </FileSvg>
   );
 }
@@ -199,8 +257,9 @@ function TypeScriptIcon({ className }: { className?: string }) {
 function CssIcon({ className }: { className?: string }) {
   return (
     <FileSvg kind="css" className={className}>
-      <path fill="#8164C5" d="M3.5 3h17l-1.6 15L12 21.5 5.1 18z" />
-      <path fill="#F1EBFF" d="M7.5 7h9v2.2l-4.7 1.8 4.7 1.8v2.2h-9v-2.1h5.2l-5.2-2 5.2-2H7.5z" />
+      <Document color={COLORS.css}>
+        <HashMark color={COLORS.css} />
+      </Document>
     </FileSvg>
   );
 }
@@ -208,8 +267,15 @@ function CssIcon({ className }: { className?: string }) {
 function HtmlIcon({ className }: { className?: string }) {
   return (
     <FileSvg kind="html" className={className}>
-      <path fill="#E56B45" d="M3.5 3h17l-1.6 15L12 21.5 5.1 18z" />
-      <path fill="#FFF1E8" d="m9.3 7.8-4 4.2 4 4.2 1.4-1.5-2.6-2.7 2.6-2.7zm5.4 0-1.4 1.5 2.6 2.7-2.6 2.7 1.4 1.5 4-4.2z" />
+      <Document color={COLORS.html}>
+        <path
+          stroke={COLORS.html}
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="m9.8 10-3.2 3.5 3.2 3.5m4.4-7 3.2 3.5-3.2 3.5"
+        />
+      </Document>
     </FileSvg>
   );
 }
@@ -217,9 +283,9 @@ function HtmlIcon({ className }: { className?: string }) {
 function TomlIcon({ className }: { className?: string }) {
   return (
     <FileSvg kind="toml" className={className}>
-      <Document color="#AFC1D1" />
-      <path fill="#65778B" d="M6.5 6h5v1.6h-5zm0 3h4v1.6h-4z" />
-      <GearMark color="#B68652" />
+      <Document color={COLORS.toml}>
+        <path fill={COLORS.toml} d={TOML_GLYPH} />
+      </Document>
     </FileSvg>
   );
 }
@@ -227,8 +293,14 @@ function TomlIcon({ className }: { className?: string }) {
 function GenericFileIcon({ className }: { className?: string }) {
   return (
     <FileSvg kind="file" className={className}>
-      <Document />
-      <path fill="#DCE5ED" d="M7 11h10v1.5H7zm0 3h10v1.5H7zm0 3h7v1.5H7z" />
+      <Document>
+        <path
+          stroke={COLORS.file}
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          d="M7.5 10.5h9m-9 3.5h9m-9 3.5h6"
+        />
+      </Document>
     </FileSvg>
   );
 }
@@ -259,10 +331,13 @@ export function FolderTreeIcon({ className }: { className?: string }) {
   return (
     <FileSvg kind="folder" className={className}>
       <path
-        fill="#9BAABD"
-        fillRule="evenodd"
-        d="M2.5 5.2A2.2 2.2 0 0 1 4.7 3h5l2 2h7.6a2.2 2.2 0 0 1 2.2 2.2V19a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2zm2 3.6V19h15V7h-8.5l-2-2h-4.3v3.8zm1.8-2h4l1.3 1.4H4.5z"
+        fill="var(--file-icon-folder-fill)"
+        stroke={COLORS.folder}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        d="M2.5 7V6a1.5 1.5 0 0 1 1.5-1.5h5l2 2h9A1.5 1.5 0 0 1 21.5 8v10a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 18Z"
       />
+      <path stroke={COLORS.folder} strokeOpacity=".45" strokeWidth="1.5" d="M2.5 9.5h19" />
     </FileSvg>
   );
 }

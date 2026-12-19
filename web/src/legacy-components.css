@@ -1439,14 +1439,14 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
   font-size: 11px;
 }
 
-/* D6 tree 目录节点（会话级折叠） */
+/* D6 tree 目录节点（会话级折叠）：与文件行同字号同前景色，仅靠图标区分 */
 .git-tree-dir {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 3px 12px;
-  color: var(--muted);
-  font-size: 12px;
+  color: var(--fg);
+  font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
   min-width: 100%;
@@ -1466,10 +1466,13 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
 .git-tree-count {
   flex-shrink: 0;
   margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .git-tree-reviewed {
   flex-shrink: 0;
+  color: var(--muted);
   font-size: 11px;
 }
 
@@ -1638,14 +1641,37 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
   flex-direction: column;
 }
 
+/* 文件路径头部钉在 .git-diff 顶部（diff 内容滚动时常驻）；z-index 高于中缝把手（.diff-editor 内 30），
+   低于 CM 搜索面板（300） */
 .git-diff-header {
+  position: sticky;
+  top: 0;
+  z-index: 35;
   padding: 8px 14px;
   border-bottom: 1px solid var(--border);
+  background: var(--bg);
   color: var(--fg);
   font-size: 12px;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* 头部文件路径点击复制（GitPanel CopyablePath）：视觉同纯文本（继承字体/颜色），
+   可点性信号 = cursor:copy + hover 下划线点线（同页头 .branch-copy） */
+.git-diff-header .git-diff-path {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: copy;
+}
+.git-diff-header .git-diff-path:hover {
+  text-decoration: underline dotted;
 }
 
 .git-diff .empty {
@@ -1669,11 +1695,16 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
   font-size: 12px;
 }
 
+/* 紧贴钉顶的文件头部之下；头部高度由 GitPanel 写入 --git-diff-head-h（路径可能折行，不写死） */
 .diff-toolbar {
+  position: sticky;
+  top: var(--git-diff-head-h, 0px);
+  z-index: 35;
   display: flex;
   gap: 6px;
   padding: 6px 14px;
   border-bottom: 1px solid var(--border);
+  background: var(--bg);
 }
 
 /* gitlink（子模块）变更提示下的两侧 commit OID 对照（spec「文件 diff 查看」I1） */
@@ -2165,26 +2196,31 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
   margin-left: auto;
 }
 
-/* ---------- 语法高亮 token 配色（classHighlighter 稳定 .tok-* 类，design D6/D7） ---------- */
+/* ---------- 语法高亮 token 配色（classHighlighter 稳定 .tok-* 类，design D6/D7） ----------
+   GoLand / Darcula 原始前景色；明暗色值集中在 design-system.css 的 --syntax-*。
+   同时覆盖 Lezer 与 legacy StreamLanguage：Go 的 variable → tok-variableName，
+   函数声明 def → tok-variableName tok-definition，转义/正则 → tok-string2。
+   diff 增删、搜索与批注装饰继续走各自语义色。 */
 
 .tok-keyword,
 .tok-atom,
 .tok-bool {
-  color: var(--accent);
+  color: var(--syntax-keyword);
 }
 
-.tok-string {
-  color: color-mix(in oklch, var(--success) 70%, var(--fg));
+.tok-string,
+.tok-string2 {
+  color: var(--syntax-string);
 }
 
 .tok-number,
 .tok-literal {
-  color: var(--warn);
+  color: var(--syntax-number);
 }
 
 .tok-comment,
 .tok-meta {
-  color: var(--muted);
+  color: var(--syntax-comment);
   font-style: italic;
 }
 
@@ -2192,16 +2228,37 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
 .tok-className,
 .tok-namespace,
 .tok-macroName {
-  color: color-mix(in oklch, var(--accent) 65%, var(--fg));
+  color: var(--syntax-type);
+}
+
+.tok-variableName,
+.tok-variableName2,
+.tok-labelName {
+  color: var(--syntax-text);
+}
+
+.tok-variableName.tok-local {
+  color: var(--syntax-local);
+}
+
+/* Darcula 参数与局部变量为紫色斜体；浅色板保留原字体风格。 */
+html[data-theme="dark"] .tok-variableName.tok-local {
+  font-style: italic;
+}
+
+.tok-function,
+.tok-functionName,
+.tok-variableName.tok-definition {
+  color: var(--syntax-function);
 }
 
 .tok-propertyName {
-  color: color-mix(in oklch, var(--accent) 60%, var(--fg));
+  color: var(--syntax-property);
 }
 
 .tok-operator,
 .tok-punctuation {
-  color: var(--muted);
+  color: var(--syntax-text);
 }
 
 .tok-deleted {
@@ -2225,6 +2282,24 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
 .tok-emphasis {
   font-style: italic;
 }
+
+/* 语义高亮叠加（review 语义层）：仅覆盖前景色与字形，不写 background，
+   保 diff 增删底色、搜索命中与批注选区。语义 span 包住 classHighlighter 的 .tok-* 子元素，
+   子元素自带 color 会压过继承值，故同时匹配 span 自身与后代（特异性 (0,3,0) > .tok-* (0,1,0)）。 */
+.cm-line .sem-tok.sem-funcDecl, .cm-line .sem-tok.sem-funcDecl * { color: var(--sem-funcDecl); }
+.cm-line .sem-tok.sem-methodDecl, .cm-line .sem-tok.sem-methodDecl * { color: var(--sem-methodDecl); }
+.cm-line .sem-tok.sem-funcCall, .cm-line .sem-tok.sem-funcCall * { color: var(--sem-funcCall); }
+.cm-line .sem-tok.sem-methodCall, .cm-line .sem-tok.sem-methodCall * { color: var(--sem-methodCall); }
+.cm-line .sem-tok.sem-type, .cm-line .sem-tok.sem-type * { color: var(--sem-type); }
+.cm-line .sem-tok.sem-interfaceType, .cm-line .sem-tok.sem-interfaceType * { color: var(--sem-interfaceType); }
+.cm-line .sem-tok.sem-builtinType, .cm-line .sem-tok.sem-builtinType * { color: var(--sem-builtinType); }
+.cm-line .sem-tok.sem-field, .cm-line .sem-tok.sem-field * { color: var(--sem-field); }
+.cm-line .sem-tok.sem-param, .cm-line .sem-tok.sem-param * { color: var(--sem-param); font-style: italic; }
+.cm-line .sem-tok.sem-paramDecl, .cm-line .sem-tok.sem-paramDecl * { color: var(--sem-paramDecl); font-style: italic; }
+.cm-line .sem-tok.sem-const, .cm-line .sem-tok.sem-const * { color: var(--sem-const); font-style: italic; }
+.cm-line .sem-tok.sem-constDecl, .cm-line .sem-tok.sem-constDecl * { color: var(--sem-constDecl); font-style: italic; }
+.cm-line .sem-tok.sem-namespace, .cm-line .sem-tok.sem-namespace * { color: var(--sem-namespace); }
+.cm-line .sem-tok.sem-variable, .cm-line .sem-tok.sem-variable * { color: var(--sem-variable); font-style: var(--sem-variable-style); }
 
 .tok-strikethrough {
   text-decoration: line-through;
@@ -2370,6 +2445,12 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
   .workbench .git-diff {
     flex: none;
     overflow: visible;
+  }
+
+  /* 窄屏 .git-diff 不再是滚动容器（滚动交给 .git-panel），钉顶会压住上方文件列表：恢复静态 */
+  .workbench .git-diff-header,
+  .workbench .diff-toolbar {
+    position: static;
   }
 
   .workbench .settings-pane {
@@ -2579,6 +2660,24 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
 
 .cm-annotationDot-stale {
   background: var(--warn);
+}
+
+/* 选区批注胶囊：.diff-editor 内绝对定位（位置由 annotation-pill.tsx 计算）；
+   z-index 低于中缝把手（30）与 sticky 工具栏（35），不遮挡工具栏 */
+.ann-pill {
+  position: absolute;
+  z-index: 25;
+  padding: 2px 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+  cursor: pointer;
+  user-select: none;
 }
 
 /* 批注候选选区高亮（框选后内联批注区打开期间） */

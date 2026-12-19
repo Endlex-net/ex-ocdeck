@@ -191,6 +191,10 @@ describe('review-mode P0 前端：目录级联与 agentBusy 边沿', () => {
     await until(() => dot(container) !== null);
     act(() => container.querySelector<HTMLElement>('.git-file-path')!.click());
     await until(() => vi.mocked(api.gitDiff).mock.calls.length === 1);
+    // 等首次 diff 响应落到状态后再切 agentBusy（任务忙重试包装增加了微任务跳数）
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
     const statusCalls = vi.mocked(api.gitStatus).mock.calls.length;
     act(() => root.render(<GitPanel taskID="t1" active agentBusy={false} />));
     await until(() => container.textContent?.includes('文件已变更') ?? false);

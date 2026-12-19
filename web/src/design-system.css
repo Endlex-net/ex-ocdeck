@@ -33,6 +33,25 @@
      已暂存取 --success 成功绿、未跟踪取 --warn 警告琥珀（明暗主题随各 token 提亮规则自动适配）；
      未暂存 teal 为硬裁决 rgb 值（明暗主题同一色值，不得改）。 */
 
+  /* Review 文件图标：浅色表面上的图形对比度约 4.5–5.2:1；
+     多色 SVG 由 file-icons.tsx 引用，暗色组在同名 token 下覆写。 */
+  --file-icon-go: #007c99;
+  --file-icon-markdown: #34748f;
+  --file-icon-json: #8a6500;
+  --file-icon-yaml: #805fa4;
+  --file-icon-sql: #2f7280;
+  --file-icon-typescript: #356fae;
+  --file-icon-css: #7a5fb5;
+  --file-icon-html: #b44f32;
+  --file-icon-toml: #876847;
+  --file-icon-file: #5f7183;
+  --file-icon-folder: #5f7488;
+  --file-icon-document-fill: var(--bg);
+  --file-icon-folder-fill: var(--bg);
+  --file-icon-test: #c9433a;
+  --file-icon-test-edge: var(--surface);
+  --file-icon-test-mark: #ffffff;
+
   /* 派生表面 */
   --accent-soft: color-mix(in oklch, var(--accent) 9%, var(--bg));
   --accent-hover: color-mix(in oklch, var(--accent) 88%, var(--mix-dark));
@@ -57,6 +76,35 @@
 
   /* 编辑器光标（CM .cm-cursor border-left / caret-color 消费）：浅底用墨色（≈18:1 对比度） */
   --editor-caret: var(--ink);
+
+  /* 编辑器语法高亮：沿用 JetBrains Light 的绿字符串 / 灰注释 / 蓝数字，
+     关键字按 GoLand 参照保留暖橙；独立 token，不消费品牌 accent 与 diff 语义色。 */
+  --syntax-text: #1f2328;
+  --syntax-keyword: #9e4a12;
+  --syntax-string: #067d17;
+  --syntax-number: #1750eb;
+  --syntax-comment: #707070;
+  --syntax-type: #1f2328;
+  --syntax-function: #00627a;
+  --syntax-property: #1f2328;
+  --syntax-local: #1f2328;
+
+  /* 语义高亮（review 语义层）：浅色板取 JetBrains Light 语义近似值，仅覆盖前景色。 */
+  --sem-funcDecl: #00627a;
+  --sem-methodDecl: #00627a;
+  --sem-funcCall: #00627a;
+  --sem-methodCall: #00627a;
+  --sem-type: #7a3e9d;
+  --sem-interfaceType: #7a3e9d;
+  --sem-builtinType: #9e4a12;
+  --sem-field: #871094;
+  --sem-param: #871094;
+  --sem-paramDecl: #871094;
+  --sem-const: #1750eb;
+  --sem-constDecl: #1750eb;
+  --sem-namespace: #1f2328;
+  --sem-variable: #1f2328;
+  --sem-variable-style: normal;
 
   --radius: 8px;
   --shadow-pop: 0 4px 16px color-mix(in oklch, var(--fg) 12%, transparent);
@@ -85,6 +133,24 @@
   --warn: oklch(0.78 0.13 75);
   --danger: oklch(0.70 0.18 27);
 
+  /* Review 文件图标：沿用深底调色板；纸面与测试角标的明暗关系随主题翻转。 */
+  --file-icon-go: #65c7e3;
+  --file-icon-markdown: #79b8d4;
+  --file-icon-json: #d7ba72;
+  --file-icon-yaml: #b7a1d8;
+  --file-icon-sql: #70b7c6;
+  --file-icon-typescript: #72a7e2;
+  --file-icon-css: #a18ddd;
+  --file-icon-html: #df8b70;
+  --file-icon-toml: #c5a47c;
+  --file-icon-file: #8e9eb0;
+  --file-icon-folder: #91a3b8;
+  --file-icon-document-fill: #151d28;
+  --file-icon-folder-fill: #182230;
+  --file-icon-test: #e5534b;
+  --file-icon-test-edge: #0d1117;
+  --file-icon-test-mark: #0d1117;
+
   --term-bg: oklch(0.145 0.005 260); /* 比壳层深两档，终端仍是视觉重心（按 brand-spec 对齐） */
   /* 终端暗色组（原 :root 固定深色组移入；xterm 配色常量与之对齐，terminal/theme.ts） */
   --term-fg: color-mix(in oklch, white 92%, var(--ink));
@@ -96,6 +162,34 @@
 
   /* 编辑器光标：深底墨色不可见（CM 缺省黑），用户指定琥珀色 rgb(255,204,2) 的精确 oklch 等价（≈12:1 对比度） */
   --editor-caret: oklch(0.8652 0.1766 90.35);
+
+  /* GoLand / Darcula 原图：橙关键字、绿字符串、灰绿斜体注释、蓝数字、紫类型/局部变量。 */
+  --syntax-text: #a9b7c6;
+  --syntax-keyword: #cc7832;
+  --syntax-string: #6a8759;
+  --syntax-number: #6897bb;
+  --syntax-comment: #629755;
+  --syntax-type: #a571be;
+  --syntax-function: #ffc66d;
+  --syntax-property: #a9b7c6;
+  --syntax-local: #a571be;
+
+  /* 语义高亮：GoLand Darcula 实色（参照 Snipaste_2026-12-19_13-05-29.png）。 */
+  --sem-funcDecl: #ffc66d;
+  --sem-methodDecl: #ffc66d;
+  --sem-funcCall: #ffc66d;
+  --sem-methodCall: #ffc66d;
+  --sem-type: #a571be;
+  --sem-interfaceType: #a571be;
+  --sem-builtinType: #cc7832;
+  --sem-field: #a9b7c6;
+  --sem-param: #a571be;
+  --sem-paramDecl: #a571be;
+  --sem-const: #a571be;
+  --sem-constDecl: #a571be;
+  --sem-namespace: #a9b7c6;
+  --sem-variable: #a571be;
+  --sem-variable-style: italic;
 }
 
 /* 侧栏比内容区再深一档（VS Code 式层级），与终端区分（派生自 --bg，非新色相字面量） */

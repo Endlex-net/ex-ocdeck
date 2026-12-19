@@ -2,7 +2,20 @@ import type { Extension } from '@codemirror/state';
 import { EditorState } from '@codemirror/state';
 import { EditorView, lineNumbers } from '@codemirror/view';
 import { syntaxHighlighting } from '@codemirror/language';
-import { classHighlighter } from '@lezer/highlight';
+import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight';
+
+/** classHighlighter 只输出 variable/property 基类；补充函数修饰符类，供 Darcula 声明/调用同色。 */
+const functionNameHighlighter = tagHighlighter([
+  {
+    tag: [
+      tags.function(tags.variableName),
+      tags.function(tags.propertyName),
+      tags.function(tags.definition(tags.variableName)),
+      tags.function(tags.definition(tags.propertyName)),
+    ],
+    class: 'tok-function',
+  },
+]);
 
 /**
  * 只读视图共享 extensions（codemirror-git-diff design D6）。
@@ -17,6 +30,7 @@ import { classHighlighter } from '@lezer/highlight';
 export const editableExtensions: Extension[] = [
   lineNumbers(),
   syntaxHighlighting(classHighlighter),
+  syntaxHighlighting(functionNameHighlighter),
 ];
 
 export const readOnlyExtensions: Extension[] = [
@@ -25,6 +39,7 @@ export const readOnlyExtensions: Extension[] = [
   lineNumbers(),
   EditorState.lineSeparator.of('\n'),
   syntaxHighlighting(classHighlighter),
+  syntaxHighlighting(functionNameHighlighter),
 ];
 
 /** 编辑器主题：颜色/字体全部跟随 design-system.css 设计变量，明暗主题经变量自动切换。

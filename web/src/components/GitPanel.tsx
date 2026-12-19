@@ -35,6 +35,8 @@ import {
 } from './git-review-ui';
 import { ReviewIgnoreEditor } from './ReviewIgnoreEditor';
 import { baseRefShortName } from '../pages/workbench-branch';
+import { retryTaskBusy } from '../task-busy-retry';
+import { writeTextToClipboard } from '../clipboard';
 
 // 编辑器代码（CodeMirror 及语言包）整 chunk 懒加载，与主 bundle 分离（design D8）。
 const DiffViewerLazy = lazy(() => import('./diff/DiffViewer'));
@@ -47,6 +49,8 @@ const REVIEW_TITLE = {
   outdated: '已变更·需重审',
 } as const;
 
+/** 头部路径点击复制后的「已复制」/「复制失败」反馈时长。 */
+const PATH_COPY_FLASH_MS = 1200;
 const VIEW_LABEL: Record<ReviewScope, string> = { task: '任务变更', working: '未提交', master: 'master 对比' };
 const MASTER_UNAVAILABLE_TIP = '仓库无 master/main 分支';
 const COMMIT_NOTICE = '请检查并提交当前改动。';
@@ -77,6 +81,43 @@ function toggledSet(prev: Set<string>, key: string): Set<string> {
   if (next.has(key)) next.delete(key);
   else next.add(key);
   return next;
+}
+
+/** 路径的祖先目录 key 链（与 buildFileTree 的目录 key 一致）：a/b/c.ts → ['a', 'a/b']。 */
+function ancestorDirKeys(path: string): string[] {
+  const dirs = path.split('/').slice(0, -1);
+  return dirs.map((_, i) => dirs.slice(0, i + 1).join('/'));
+}
+
+/** 头部文件路径：点击复制完整仓库相对路径；反馈文案替换路径本身，PATH_COPY_FLASH_MS 后恢复。 */
+function CopyablePath({ path }: { path: string }) {
+  const [flash, setFlash] = useState('');
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      if (timer.current !== undefined) clearTimeout(timer.current);
+    };
+  }, []);
+  const flashText = (msg: string) => {
+    if (!aliveRef.current) return;
+    setFlash(msg);
+    if (timer.current !== undefined) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setFlash(''), PATH_COPY_FLASH_MS);
+  };
+  const copy = () => {
+    void writeTextToClipboard(path).then(
+      () => flashText('已复制'),
+      () => flashText('复制失败'),
+    );
+  };
+  return (
+    <button type="button" className="git-diff-path" title={path} onClick={copy}>
+      {flash || path}
+    </button>
+  );
 }
 
 function ReviewModal({
@@ -187,6 +228,12 @@ export function GitPanel({
   const [browseFile, setBrowseFile] = useState<BrowseFile | null>(null);
   const browseListSeqRef = useRef(0);
   const browseFileSeqRef = useRef(0);
+  // 只读文件读取串行链：前一读取 settle 后才发下一个，减少 git/file 锁互斥冲突
+  const browseFileChainRef = useRef<Promise<void>>(Promise.resolve());
+  // 变更→浏览定位：切换时记下选中路径，列表 ready 后消费；reveal 为已定位、待滚动到可见的路径
+  const browseLocateRef = useRef<string | null>(null);
+  const [browseReveal, setBrowseReveal] = useState<string | null>(null);
+  const browseActiveRef = useRef<HTMLDivElement | null>(null);
   // 工具栏 / 文件行 / 目录的溢出菜单与弹窗
   const [toolMenu, setToolMenu] = useState(false);
   const [fileMenu, setFileMenu] = useState<string | null>(null);
@@ -241,7 +288,10 @@ export function GitPanel({
     setDiffError('');
     setDiffLoading(true);
     try {
-      const result = await api.gitDiff(taskID, path, viewRef.current);
+      const result = await retryTaskBusy(
+        () => api.gitDiff(taskID, path, viewRef.current),
+        () => reqID === diffReqSeq.current,
+      );
       if (reqID !== diffReqSeq.current) return;
       setDiff(result);
     } catch (err) {
@@ -352,6 +402,8 @@ export function GitPanel({
     setBrowseListLoading(false);
     setBrowseListError('');
     setBrowseFile(null);
+    browseLocateRef.current = null;
+    setBrowseReveal(null);
     setSideMode('changes');
 
     const saved = readReviewUi(taskID);
@@ -389,6 +441,19 @@ export function GitPanel({
     }, REVIEW_UI_WRITE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [uiRestored, taskID, view, filter, selFile, collapsedDirs, browseCollapsed]);
+
+  // diff 头部钉顶后，工具栏 sticky 的 top 取头部实际高度（路径可能折行，不能写死）
+  const diffHeadRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const head = diffHeadRef.current;
+    if (!head?.parentElement) return;
+    const wrap = head.parentElement;
+    const sync = () => wrap.style.setProperty('--git-diff-head-h', `${head.offsetHeight}px`);
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(head);
+    return () => observer.disconnect();
+  }, [selFile]);
 
   // 用户主动操作上报（idle-reminder-user-activity D4）：在区域容器捕获阶段集中监听，
   // 嵌套组件（ReviewPanel/DiffViewer）手势天然复用同一入口；自动加载/刷新请求与
@@ -622,34 +687,53 @@ export function GitPanel({
       setBrowseListError('');
     } catch (err) {
       if (seq !== browseListSeqRef.current) return;
+      browseLocateRef.current = null;
       setBrowseListError(err instanceof ApiError ? err.message : '加载文件列表失败');
     } finally {
       if (seq === browseListSeqRef.current) setBrowseListLoading(false);
     }
   };
 
-  /** 侧栏模式切换（§3.4）：仅切换可见性，变更视图的选中/diff/编辑会话原样保留；
-   *  进入浏览时重拉全仓列表。不经编辑离开守卫——浏览不写回。 */
+  /** 侧栏模式切换（§3.4）：可见性切换，变更视图的选中/diff/编辑会话原样保留，不经编辑离开守卫（浏览不写回）。
+   *  变更→浏览：选中文件在列表 ready 后定位并只读打开（见下方 effect）。
+   *  浏览→变更：变更侧已有可见选中则保持；否则浏览文件若仍在当前变更列表中，等价点击其行打开 diff。 */
   const switchSideMode = (next: GitSideMode) => {
     if (next === sideMode) return;
     setSideMode(next);
-    if (next === 'browse') void loadBrowseFiles();
+    if (next === 'browse') {
+      browseLocateRef.current = selFile;
+      void loadBrowseFiles();
+      return;
+    }
+    browseLocateRef.current = null;
+    const path = browseFile?.path;
+    if (!path || rows.some((r) => r.path === selFile)) return;
+    if (rows.some((r) => r.path === path)) void openDiff(path);
   };
 
-  /** 浏览打开只读文件：读取 git/file；editable=false 的拒绝语义降级为占位，不报错、不阻断树浏览。 */
+  /** 浏览打开只读文件：读取串行发送（过期序号不发请求）；任务忙退避重试期间保持 loading。
+   *  editable=false 的拒绝语义降级为占位，不报错、不阻断树浏览。 */
   const openBrowseFile = async (path: string) => {
     const seq = ++browseFileSeqRef.current;
     setBrowseFile({ path, state: 'loading' });
+    const job = browseFileChainRef.current.then(() => readBrowseFile(seq, path));
+    browseFileChainRef.current = job;
+    await job;
+  };
+
+  const readBrowseFile = async (seq: number, path: string) => {
+    if (seq !== browseFileSeqRef.current) return;
+    const isLatest = () => seq === browseFileSeqRef.current;
     try {
-      const r = await api.gitFileRead(taskID, path);
-      if (seq !== browseFileSeqRef.current) return;
+      const r = await retryTaskBusy(() => api.gitFileRead(taskID, path), isLatest);
+      if (!isLatest()) return;
       setBrowseFile(
         r.editable
           ? { path, state: 'ready', content: r.content }
           : { path, state: 'unavailable', reason: r.reason },
       );
     } catch (err) {
-      if (seq !== browseFileSeqRef.current) return;
+      if (!isLatest()) return;
       setBrowseFile({
         path,
         state: 'unavailable',
@@ -657,6 +741,26 @@ export function GitPanel({
       });
     }
   };
+
+  // 变更→浏览定位：仅在列表新加载完成时消费一次；不在树中（如被屏蔽）则静默不定位、不打开
+  useEffect(() => {
+    const path = browseLocateRef.current;
+    if (!path || browseFiles === null) return;
+    browseLocateRef.current = null;
+    if (sideMode !== 'browse' || !browseFiles.includes(path)) return;
+    const dirs = ancestorDirKeys(path);
+    setBrowseCollapsed((prev) => new Set([...prev].filter((k) => !dirs.includes(k))));
+    void openBrowseFile(path);
+    setBrowseReveal(path);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [browseFiles]);
+
+  // 定位行渲染并激活后滚动到可见（一次）
+  useEffect(() => {
+    if (browseReveal === null || browseFile?.path !== browseReveal) return;
+    setBrowseReveal(null);
+    browseActiveRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [browseReveal, browseFile, browseCollapsed]);
 
   /** 工具栏刷新：浏览模式重拉全仓列表；变更模式重拉列表、人类改动与当前 diff。 */
   const refreshAll = async () => {
@@ -790,6 +894,11 @@ export function GitPanel({
     reviewedCount === allRows.length &&
     outdatedCount === 0 &&
     visibleAnnotations.length === 0;
+
+  const semanticFetcher = useMemo(
+    () => (path: string, signal: AbortSignal) => api.lspSemanticTokens(taskID, path, signal),
+    [taskID],
+  );
 
   const editIO = useMemo(
     () =>
@@ -1025,6 +1134,7 @@ export function GitPanel({
         out.push(
           <div
             key={item.key}
+            ref={active ? browseActiveRef : undefined}
             className={active ? 'git-file git-file-active' : 'git-file'}
             style={{ paddingLeft: 12 + depth * 14 }}
           >
@@ -1053,7 +1163,7 @@ export function GitPanel({
           <button type="button" className="btn btn-small btn-ghost" onClick={() => switchSideMode('changes')}>
             ← 返回
           </button>
-          {browseFile.path}
+          <CopyablePath path={browseFile.path} />
           <span className="header-meta">只读</span>
         </div>
         {browseFile.state === 'loading' && (
@@ -1064,13 +1174,15 @@ export function GitPanel({
         )}
         {browseFile.state === 'unavailable' && (
           <div className="empty">
-            <p className="mono">{browseFile.path}</p>
-            <p>{browseFile.reason}</p>
+            <div>
+              <p className="mono">{browseFile.path}</p>
+              <p>{browseFile.reason}</p>
+            </div>
           </div>
         )}
         {browseFile.state === 'ready' && (
           <Suspense fallback={<div className="empty">加载文件视图…</div>}>
-            <ReadOnlyFileViewLazy key={browseFile.path} path={browseFile.path} content={browseFile.content} />
+            <ReadOnlyFileViewLazy key={browseFile.path} path={browseFile.path} content={browseFile.content} semanticTokens={semanticFetcher} />
           </Suspense>
         )}
       </>
@@ -1450,8 +1562,8 @@ export function GitPanel({
         {/* 单一 diff 块恒挂载（hidden 切换可见性）——编辑会话/CM 实例跨浏览模式保活 */}
         {selFile && (
           <div hidden={sideMode === 'browse'}>
-            <div className="git-diff-header mono">
-              {selFile}
+            <div className="git-diff-header mono" ref={diffHeadRef}>
+              <CopyablePath path={selFile} />
               {!diffLoading && !diffError && diff && renderReviewAction(selFile, diff)}
             </div>
             {diffLoading && (
@@ -1485,6 +1597,7 @@ export function GitPanel({
                   }}
                   onRefreshDiff={refreshDiff}
                   editIO={editIO}
+                  semanticTokens={semanticFetcher}
                   editModePreferred={editModePreferred}
                   onEditModeChange={setEditModePreferred}
                   modeOverride={modeOverride}

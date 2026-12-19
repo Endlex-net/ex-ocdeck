@@ -670,14 +670,16 @@ describe('预览与编辑/批注互斥（D4，tasks 4.4）', () => {
     await until(() => editorViews(container).length === 1);
     const view = editorViews(container)[0];
 
-    // 源码模式手势打开内联批注草稿（选区须为非空行，空行是点击不是拖选）
+    // 源码模式手势打开内联批注草稿（选区须为非空行，空行是点击不是选区）；键盘扩选仅浮出胶囊
     act(() => {
       view.dispatch({
         selection: { anchor: view.state.doc.line(1).from, head: view.state.doc.line(1).to },
+        userEvent: 'select',
       });
-      container
-        .querySelectorAll('.cm-line')[0]
-        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    expect(container.querySelector('.ann-inline')).toBeNull();
+    act(() => {
+      container.querySelector<HTMLButtonElement>('.ann-pill')!.click();
     });
     expect(container.querySelector('.ann-inline')).toBeTruthy();
 
