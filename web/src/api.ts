@@ -86,6 +86,21 @@ export class ApiError extends Error {
   }
 }
 
+/** GET /api/v1/system/processes：进程资源快照；未运行进程可由后端省略或以 status 标注。 */
+export type SystemProcessCategory = 'self' | 'lsp' | 'opencode';
+export interface SystemProcess {
+  name: string;
+  category: SystemProcessCategory;
+  pid: number;
+  rssBytes: number;
+  cpuPercent: number;
+  status: string;
+}
+export interface SystemProcessesResponse {
+  processes: SystemProcess[];
+  collectedAt: string;
+}
+
 async function request<T>(
   method: string,
   path: string,
@@ -300,6 +315,10 @@ export const api = {
   },
 
   serverStatus: () => request<ServerStatus>('GET', '/server/status'),
+
+  /** 进程资源快照（后端待接入）：前端每 5 秒轮询，离开资源 tab 即取消。 */
+  getSystemProcesses: (signal?: AbortSignal) =>
+    request<SystemProcessesResponse>('GET', '/system/processes', undefined, undefined, signal),
 
   /** 重启全局共享的 OpenCode 服务（v2 专属）：204 成功；422 invalid_state（v1 / 能力不可用 / 关闭中）；500 internal。 */
   restartAgentService: () => request<void>('POST', '/server/agent/restart'),

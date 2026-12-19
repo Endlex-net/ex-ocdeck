@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { api, ApiError, type SystemProcessesResponse } from '../api';
+import { SystemResourcePanel } from '../components/SystemResourcePanel';
+import { DEFAULT_PALETTE_CONFIG } from '../components/PaletteConfigPanel';
+import { SettingsPage } from '../pages/SettingsPage';
+import { resolveRoute } from '../router';
+import { mount, stubMatchMedia } from './cm-test-env';
+
+vi.mock('../api', () => ({
+  api: { getSystemProcesses: vi.fn() },
+  ApiError: class ApiError extends Error {
+    constructor(public readonly status: number, public readonly code: string, message: string) {
+      super(message);
+    }
+  },
+}));
+
+const MIB = 1024 * 1024;
+const snapshot: SystemProcessesResponse = {
+  collectedAt: '2026-12-20T01:02:03Z',
+  processes: [
+    { name: 'ocdeck-server', category: 'self', pid: 101, rssBytes: 256 * MIB, cpuPercent: 12.5, status: 'running' },
+    { name: 'gopls', category: 'lsp', pid: 202, rssBytes: 128 * MIB, cpuPercent: 2, status: 'running' },
+    { name: 'opencode service', category: 'opencode', pid: 303, rssBytes: 64 * MIB, cpuPercent: 0.5, status: 'running' },
+  ],
+};
+const cleanups: Array<() => void> = [];
+
+async function settle() {
+  for (let i = 0; i < 10; i++) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
+function mountSettings() {
+  const utils = mount(
+    <SettingsPage
+      tab="resources"
+      paletteConfig={DEFAULT_PALETTE_CONFIG}
+      paletteLoadState="ready"
+      paletteLoadError=""
+    />,
+  );
+  cleanups.push(utils.unmount);
+  return utils;
+}
+
+function mountPanel(loadProcesses = api.getSystemProcesses) {
+  const utils = mount(<SystemResourcePanel loadProcesses={loadProcesses} />);
+  cleanups.push(utils.unmount);
+  return utils;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  stubMatchMedia(false);
+  vi.mocked(api.getSystemProcesses).mockResolvedValue(snapshot);
+});
+
+afterEach(async () => {
+  while (cleanups.length) {
+    const unmount = cleanups.pop()!;
+    await act(async () => unmount());
+  }
+  vi.useRealTimers();
+});
+
+describe('SettingsPage 资源子标签', () => {
+  it('深链直达，按自身 / 托管 LSP / 外部 opencode 分组并显示合计', async () => {
+    const { container } = mountSettings();
+    await settle();
+
+    expect(container.querySelector('#tab-resources')?.getAttribute('aria-selected')).toBe('true');
+    expect(container.querySelector('#panel-resources')).not.toBeNull();
+    expect(resolveRoute('/configs#resources')).toEqual({ kind: 'page', page: 'configs', fragment: 'resources' });
+    expect(container.textContent).toContain('ocdeck 自身');
+    expect(container.textContent).toContain('托管 LSP');
+    expect(container.textContent).toContain('外部 opencode');
+    expect(container.textContent).toContain('ocdeck-server');
+    expect(container.textContent).toContain('256.0 MB');
+    expect(container.textContent).toContain('全部相关进程合计（3 个进程）');
+    expect(container.textContent).toContain('448.0 MB');
+    expect(container.textContent).toContain('15.0%');
+    expect(container.textContent).toContain('每 5 秒自动刷新');
+    expect(container.textContent).toContain('采集于');
+  });
+
+  it('缺进程是正常空态，不渲染错误告警', async () => {
+    vi.mocked(api.getSystemProcesses).mockResolvedValue({ collectedAt: snapshot.collectedAt, processes: [snapshot.processes[0]] });
+    const { container } = mountPanel();
+    await settle();
+
+    expect(container.textContent).toContain('当前没有运行中的 gopls 进程。');
+    expect(container.textContent).toContain('未发现运行中的 opencode 进程。');
+    expect(container.querySelector('.od-alert-danger')).toBeNull();
+    expect(container.textContent).toContain('全部相关进程合计（1 个进程）');
+  });
+
+  it('每 5 秒静默更新；后台失败保留上次快照并提示陈旧', async () => {
+    vi.useFakeTimers();
+    const first = { ...snapshot, processes: [{ ...snapshot.processes[0], rssBytes: 100 * MIB }] };
+    const second = { ...snapshot, processes: [{ ...snapshot.processes[0], rssBytes: 120 * MIB }] };
+    const loader = vi.fn()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second)
+      .mockRejectedValueOnce(new Error('offline'));
+    const { container } = mountPanel(loader);
+    await settle();
+    expect(container.textContent).toContain('100.0 MB');
+
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    await settle();
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain('120.0 MB');
+    expect(container.textContent).not.toContain('刷新中…');
+
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    await settle();
+    expect(container.textContent).toContain('120.0 MB');
+    expect(container.textContent).toContain('刷新失败，当前显示上次采集结果。读取资源占用失败，请稍后重试。');
+  });
+
+  it('手动刷新保留现值，仅按钮显示进行态', async () => {
+    let resolveNext!: (value: SystemProcessesResponse) => void;
+    const loader = vi.fn()
+      .mockResolvedValueOnce(snapshot)
+      .mockImplementationOnce(() => new Promise<SystemProcessesResponse>((resolve) => { resolveNext = resolve; }));
+    const { container } = mountPanel(loader);
+    await settle();
+    const button = [...container.querySelectorAll('button')].find((el) => el.textContent === '立即刷新')!;
+    await act(async () => { button.click(); });
+    expect(container.textContent).toContain('刷新中…');
+    expect(container.textContent).toContain('256.0 MB');
+
+    await act(async () => { resolveNext(snapshot); });
+    await settle();
+    expect(container.textContent).not.toContain('刷新中…');
+    expect(loader).toHaveBeenCalledTimes(2);
+  });
+
+  it('404 明确显示接口未接入；卸载中止在途采集', async () => {
+    let signal: AbortSignal | undefined;
+    const loader = vi.fn((nextSignal?: AbortSignal) => {
+      signal = nextSignal;
+      return Promise.reject(new ApiError(404, 'not_found', 'missing'));
+    });
+    const utils = mountPanel(loader);
+    await settle();
+    expect(utils.container.textContent).toContain('资源采集接口尚未接入。');
+    expect(utils.container.querySelector('.resource-table')).toBeNull();
+
+    const unmount = cleanups.pop()!;
+    await act(async () => unmount());
+    expect(signal?.aborted).toBe(true);
+  });
+});

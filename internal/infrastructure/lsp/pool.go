@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"errors"
+	"sort"
 	"sync"
 	"time"
 )
@@ -235,6 +236,18 @@ func (p *pool) sweep(ctx context.Context, now time.Time) {
 	p.drop(ctx, func(_ sessionKey, s *session) bool {
 		return now.Sub(s.lastUsed) >= idleTimeout
 	})
+}
+
+// processes 复制运行中会话的 (pid, root)。仅在 p.mu 内读内存表，调用方据此做系统采集时不持锁。
+func (p *pool) processes() []ProcessInfo {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]ProcessInfo, 0, len(p.sessions))
+	for k, s := range p.sessions {
+		out = append(out, ProcessInfo{PID: s.cmd.Process.Pid, Root: k.root})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].PID < out[j].PID })
+	return out
 }
 
 // releaseRoot 递增该 root 代际使在途启动过期，并停止其运行中会话。

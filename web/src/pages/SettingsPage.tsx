@@ -19,6 +19,7 @@ import { BranchPrefixPanel } from '../components/BranchPrefixPanel';
 import { PaletteConfigPanel, type PaletteConfigLoadState } from '../components/PaletteConfigPanel';
 import { TermAppearanceEditor } from '../components/TermAppearanceEditor';
 import { ReviewIgnoreEditor } from '../components/ReviewIgnoreEditor';
+import { SystemResourcePanel } from '../components/SystemResourcePanel';
 import type { PaletteConfig } from '../palette-focus';
 import { navigate, type ConfigsTab } from '../router';
 import {
@@ -59,6 +60,7 @@ const TABS: { key: ConfigsTab; label: string; id: string; panel: string }[] = [
   { key: 'appearance', label: '终端外观', id: 'tab-appearance', panel: 'panel-appearance' },
   { key: 'menu', label: '菜单管理', id: 'tab-menu', panel: 'panel-menu' },
   { key: 'env', label: '环境变量', id: 'tab-env', panel: 'panel-env' },
+  { key: 'resources', label: '资源', id: 'tab-resources', panel: 'panel-resources' },
   { key: 'opencode', label: 'Agent 配置', id: 'tab-opencode', panel: 'panel-opencode' },
   { key: 'ai', label: 'AI 配置', id: 'tab-ai', panel: 'panel-ai' },
   { key: 'notifications', label: '通知', id: 'tab-notifications', panel: 'panel-notifications' },
@@ -116,7 +118,7 @@ export function SettingsPage({
         <div className="od-page-title">
           <h1>设置</h1>
           <p className="muted" style={{ fontSize: '13px' }}>
-            终端外观 · 全局环境变量 · opencode 配置 · AI provider
+            终端外观 · 环境变量 · 进程资源 · Agent / AI 配置
           </p>
         </div>
       </header>
@@ -173,6 +175,11 @@ export function SettingsPage({
               onGlobalChanged={() => setEnvReloadTick((t) => t + 1)}
             />
           </section>
+        </div>
+      )}
+      {tab === 'resources' && (
+        <div role="tabpanel" id="panel-resources" aria-labelledby="tab-resources">
+          <SystemResourcePanel />
         </div>
       )}
       {tab === 'opencode' && (

@@ -360,6 +360,7 @@ describe('ConfigsTab 类型守卫', () => {
   it('合法 tab', () => {
     expect(isConfigsTab('appearance')).toBe(true);
     expect(isConfigsTab('env')).toBe(true);
+    expect(isConfigsTab('resources')).toBe(true);
     expect(isConfigsTab('opencode')).toBe(true);
     expect(isConfigsTab('ai')).toBe(true);
     expect(isConfigsTab('notifications')).toBe(true);

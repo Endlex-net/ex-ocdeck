@@ -25,6 +25,7 @@ func (f lspFakeTasks) Get(context.Context, string) (application.TaskRow, error) 
 type lspFakeBackend struct {
 	calls  int
 	tokens lsp.TokensResult
+	procs  []lsp.ProcessInfo
 }
 
 func (f *lspFakeBackend) SemanticTokens(context.Context, string, string, string) lsp.TokensResult {
@@ -35,6 +36,10 @@ func (f *lspFakeBackend) SemanticTokens(context.Context, string, string, string)
 func (f *lspFakeBackend) Hover(context.Context, string, string, string, int, int) lsp.HoverResult {
 	f.calls++
 	return lsp.HoverResult{Status: lsp.StatusOK}
+}
+
+func (f *lspFakeBackend) ProcessSnapshot() []lsp.ProcessInfo {
+	return f.procs
 }
 
 func serveLSP(t *testing.T, s *Server, url string) *httptest.ResponseRecorder {

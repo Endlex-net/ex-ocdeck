@@ -269,6 +269,7 @@ func (s *Server) registerRoutes() {
 	s.registerTaskRoutes(apiMux)            // task 路由接入主 api 子 mux
 	s.registerGitRoutes(apiMux)             // git 状态/diff/commit/push（design.md §21）
 	s.registerLSPRoutes(apiMux)             // gopls 语义 token / hover 旁路（不走 /git/*，不加任务锁）
+	s.registerSystemRoutes(apiMux)          // 系统进程资源监控（只读，不加任务锁）
 	s.registerAnnotationRoutes(apiMux)      // 批注/提交（diff-review-workbench design.md D8）
 	s.registerEnvRoutes(apiMux)             // project/task env CRUD（design.md §21）
 	s.registerLifecycleConfigRoutes(apiMux) // project lifecycle config（design.md §8）

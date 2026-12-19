@@ -50,6 +50,7 @@ export type ConfigsTab =
   | 'appearance'
   | 'menu'
   | 'env'
+  | 'resources'
   | 'opencode'
   | 'ai'
   | 'notifications'
@@ -62,6 +63,7 @@ const CONFIGS_TABS: ReadonlySet<string> = new Set([
   'appearance',
   'menu',
   'env',
+  'resources',
   'opencode',
   'ai',
   'notifications',

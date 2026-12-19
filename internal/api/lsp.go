@@ -13,6 +13,8 @@ import (
 type lspBackend interface {
 	SemanticTokens(ctx context.Context, taskID, root, rel string) lsp.TokensResult
 	Hover(ctx context.Context, taskID, root, rel string, line, character int) lsp.HoverResult
+	// ProcessSnapshot 供系统进程监控只读采集 gopls 进程（GET /api/v1/system/processes）。
+	ProcessSnapshot() []lsp.ProcessInfo
 }
 
 // lspSemanticTokensDTO 的 data 为固定类别 4 元组扁平数组，legend 为类别名（下标即 categoryIndex）。

@@ -112,6 +112,17 @@ func (s *Service) releaseTask(ctx context.Context, taskID string) {
 	}
 }
 
+// ProcessInfo 是运行中 gopls 进程的只读快照项（系统进程监控采集用）。
+type ProcessInfo struct {
+	PID  int
+	Root string // canonical root
+}
+
+// ProcessSnapshot 返回运行中 gopls 进程的 (pid, root)。仅读内存快照，不做系统采集。
+func (s *Service) ProcessSnapshot() []ProcessInfo {
+	return s.pool.processes()
+}
+
 // SemanticTokens 返回 rel 的 gopls 语义 token。任何失败以 Status 表达，不返回 error。
 func (s *Service) SemanticTokens(ctx context.Context, taskID, root, rel string) TokensResult {
 	res := TokensResult{Legend: tokenCategories, Data: []uint32{}}
