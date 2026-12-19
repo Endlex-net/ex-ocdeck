@@ -94,6 +94,16 @@ async function until(cond: () => boolean, timeoutMs = 4000) {
 
 const headerPath = (container: HTMLElement) =>
   container.querySelector<HTMLButtonElement>('.git-diff-header .git-diff-path');
+/** 记录头部路径位出现过的每段文案：反馈仅保留 1.2s 墙钟，轮询可能错过，MutationObserver 在 DOM 变更后的微任务中即记录。 */
+function watchHeaderTexts(container: HTMLElement) {
+  const seen = new Set<string>();
+  const observer = new MutationObserver(() => {
+    const text = headerPath(container)?.textContent;
+    if (text) seen.add(text);
+  });
+  observer.observe(container, { subtree: true, childList: true, characterData: true });
+  return seen;
+}
 const browseFileEl = (container: HTMLElement, path: string) =>
   container.querySelector<HTMLElement>(`.git-files .git-file-path[aria-label="${path}"]`);
 
@@ -119,13 +129,14 @@ describe('头部文件路径点击复制', () => {
 
   it('变更 diff 头部：点击路径写入完整仓库相对路径，「已复制」后 1.2s 恢复', async () => {
     const { container, unmount } = mount(<GitPanel taskID="t1" active />);
+    const seen = watchHeaderTexts(container);
     await until(() => container.querySelector('.git-review-dot') !== null);
     act(() => container.querySelector<HTMLElement>('.git-file-path')!.click());
     await until(() => headerPath(container)?.textContent === 'src/a.ts');
 
     act(() => headerPath(container)!.click());
     expect(writeText).toHaveBeenCalledWith('src/a.ts');
-    await until(() => headerPath(container)?.textContent === '已复制');
+    await until(() => seen.has('已复制'));
 
     await until(() => headerPath(container)?.textContent === 'src/a.ts');
     unmount();
@@ -133,6 +144,7 @@ describe('头部文件路径点击复制', () => {
 
   it('浏览只读头部：点击路径复制完整相对路径，且不重新读取文件', async () => {
     const { container, unmount } = mount(<GitPanel taskID="t1" active />);
+    const seen = watchHeaderTexts(container);
     await until(() => container.querySelector('.git-review-dot') !== null);
     clickButton(container, '浏览');
     await until(() => browseFileEl(container, 'src/a.ts') !== null);
@@ -141,20 +153,21 @@ describe('头部文件路径点击复制', () => {
 
     act(() => headerPath(container)!.click());
     expect(writeText).toHaveBeenCalledWith('src/a.ts');
-    await until(() => headerPath(container)?.textContent === '已复制');
+    await until(() => seen.has('已复制'));
     expect(api.gitFileRead).toHaveBeenCalledTimes(1);
     unmount();
   });
 
   it('路径点击不触发 diff 头部的标记已审，也不改变选中文件', async () => {
     const { container, unmount } = mount(<GitPanel taskID="t1" active />);
+    const seen = watchHeaderTexts(container);
     await until(() => container.querySelector('.git-review-dot') !== null);
     act(() => container.querySelector<HTMLElement>('.git-file-path')!.click());
     await until(() => headerPath(container)?.textContent === 'src/a.ts');
 
     const diffCalls = vi.mocked(api.gitDiff).mock.calls.length;
     act(() => headerPath(container)!.click());
-    await until(() => headerPath(container)?.textContent === '已复制');
+    await until(() => seen.has('已复制'));
     expect(api.gitMarkReviewed).not.toHaveBeenCalled();
     expect(api.gitDiff).toHaveBeenCalledTimes(diffCalls);
     unmount();
@@ -162,6 +175,7 @@ describe('头部文件路径点击复制', () => {
 
   it('路径点击不干扰浏览头部的 ← 返回：复制后返回按钮仍一级返回变更模式', async () => {
     const { container, unmount } = mount(<GitPanel taskID="t1" active />);
+    const seen = watchHeaderTexts(container);
     await until(() => container.querySelector('.git-review-dot') !== null);
     clickButton(container, '浏览');
     await until(() => browseFileEl(container, 'src/a.ts') !== null);
@@ -169,7 +183,7 @@ describe('头部文件路径点击复制', () => {
     await until(() => headerPath(container) !== null);
 
     act(() => headerPath(container)!.click());
-    await until(() => headerPath(container)?.textContent === '已复制');
+    await until(() => seen.has('已复制'));
     expect(browseFileEl(container, 'src/a.ts')).toBeTruthy();
 
     clickButton(container, '← 返回');
@@ -181,12 +195,13 @@ describe('头部文件路径点击复制', () => {
   it('写入失败：路径位显示「复制失败」，1.2s 后恢复原路径', async () => {
     writeText.mockRejectedValueOnce(new Error('denied'));
     const { container, unmount } = mount(<GitPanel taskID="t1" active />);
+    const seen = watchHeaderTexts(container);
     await until(() => container.querySelector('.git-review-dot') !== null);
     act(() => container.querySelector<HTMLElement>('.git-file-path')!.click());
     await until(() => headerPath(container)?.textContent === 'src/a.ts');
 
     act(() => headerPath(container)!.click());
-    await until(() => headerPath(container)?.textContent === '复制失败');
+    await until(() => seen.has('复制失败'));
     await until(() => headerPath(container)?.textContent === 'src/a.ts');
     unmount();
   });

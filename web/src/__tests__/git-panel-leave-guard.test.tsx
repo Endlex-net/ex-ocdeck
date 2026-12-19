@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { act } from 'react';
 import { EditorView } from '@codemirror/view';
 import { GitPanel } from '../components/GitPanel';
 import { api, ApiError } from '../api';
 import type { GitDiffResult, GitFileEntry } from '../types';
 import { flushUI, mount, stubMatchMedia } from './cm-test-env';
+import { loadLanguage } from '../components/editor/language';
 
 /* ============================ F11：视图移除路径必须过离开事务（flush + 等待在途） ============================
  * 工具栏刷新 / commit / push 都走 loadStatus；文件从 status 消失时 selFile 会被清除。
@@ -126,6 +127,11 @@ async function clickRefresh(container: HTMLElement) {
     await Promise.resolve();
   });
 }
+
+// DiffViewer 懒加载 + 语言包动态 import 的首次转换开销不计入用例时长（否则首个用例在全量负载下逼近 5s testTimeout）
+beforeAll(async () => {
+  await Promise.all([import('../components/diff/DiffViewer'), loadLanguage('a.ts')]);
+});
 
 beforeEach(() => {
   vi.clearAllMocks();

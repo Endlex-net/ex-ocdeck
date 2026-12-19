@@ -128,10 +128,13 @@ function pillOf(container: HTMLElement) {
   return container.querySelector<HTMLButtonElement>('.ann-pill');
 }
 
-/** 胶囊发布在 mouseup 之后的下一帧（cm-test-env 的 rAF 桩为 setTimeout 0）。 */
+/**
+ * 胶囊在 mouseup 之后的下一帧发布。vitest jsdom 自带 rAF（setInterval 驱动，负载下相位漂移），
+ * 不能用墙钟 sleep 等待；改为注册一个晚于 mouseup 的 rAF，jsdom 按注册序同帧执行，故其后即已发布。
+ */
 async function settleFrame() {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   });
 }
 
@@ -163,18 +166,22 @@ function keyboardSelect(view: EditorView, from: number, to: number) {
 }
 
 /** 原生 DOM 选区（删除块不在 CM 文档内，拖选走浏览器原生选区）。 */
-function selectDomRange(startEl: Element, endEl: Element) {
+async function selectDomRange(startEl: Element, endEl: Element) {
   const sel = window.getSelection()!;
   const range = document.createRange();
   range.setStart(startEl, 0);
   range.setEnd(endEl, endEl.childNodes.length);
   sel.removeAllRanges();
   sel.addRange(range);
+  // jsdom 的 selectionchange 为异步派发（setTimeout），编辑器据此同步选区；先排空再起手，避免与手势交错
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 /** 删除块原生拖选：起手 mousedown（须未被阻止）→ 原生选区 → 松手 mouseup。 */
 async function dragDeleted(startEl: Element, endEl: Element) {
-  selectDomRange(startEl, endEl);
+  await selectDomRange(startEl, endEl);
   act(() => {
     startEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
     endEl.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
@@ -354,6 +361,7 @@ describe('查看模式批注手势（框选/点击 + 快照构造）', () => {
       onCreateAnnotation,
     });
     await until(() => container.querySelectorAll('.cm-deletedLine').length === 2);
+    await flushUI();
     const dels = container.querySelectorAll('.cm-deletedLine');
     await dragDeleted(dels[0], dels[1]); // del1 → del2
     expect(container.querySelector('.ann-inline')).toBeNull();
@@ -376,11 +384,12 @@ describe('查看模式批注手势（框选/点击 + 快照构造）', () => {
       onCreateAnnotation,
     });
     await until(() => container.querySelector('.cm-deletedLine') !== null);
+    await flushUI();
     const deleted = container.querySelector('.cm-deletedLine')!;
     const line = container.querySelector('.cm-line')!;
     // 旧侧拖到删除块之后的普通内容（DOM 选区须按文档顺序）
     const after = [...container.querySelectorAll('.cm-line')].pop()!;
-    selectDomRange(deleted, after);
+    await selectDomRange(deleted, after);
     act(() => {
       deleted.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
       after.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
@@ -390,7 +399,7 @@ describe('查看模式批注手势（框选/点击 + 快照构造）', () => {
     expect(pillOf(container)).toBeNull();
     expect(container.querySelector('.ann-inline')).toBeNull();
     // 普通内容拖到删除块
-    selectDomRange(line, deleted);
+    await selectDomRange(line, deleted);
     act(() => {
       line.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
       deleted.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));

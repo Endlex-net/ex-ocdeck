@@ -72,6 +72,17 @@ function branchInput(container: HTMLElement) {
   return container.querySelectorAll<HTMLInputElement>('input[role="combobox"]')[1]!;
 }
 
+async function until(cond: () => boolean, timeoutMs = 4000) {
+  const start = Date.now();
+  while (!cond()) {
+    if (Date.now() - start > timeoutMs) throw new Error('condition timeout');
+    // eslint-disable-next-line no-await-in-loop
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+}
+
 function taskInput(container: HTMLElement) {
   return container.querySelector<HTMLInputElement>('#cc-task-name')!;
 }
@@ -699,6 +710,11 @@ describe('CommandCenterPage 基准分支排序与分支列表状态机（task-ba
       emitPaletteFocus('new-task-name', { projectName: 'other', projectID: 'p2' });
     });
     await flushUI();
+    // 失焦后列表延迟 150ms 关闭（墙钟计时器，重新聚焦不取消）：等其落定再重新聚焦，否则旧计时器会在刷新指示断言前关掉列表
+    await until(() => {
+      const el = branchInput(container);
+      return el.getAttribute('aria-expanded') !== 'true' || document.activeElement === el;
+    });
     let resolveB!: (v: string[]) => void;
     vi.mocked(api.refreshBranches).mockImplementationOnce(
       () =>

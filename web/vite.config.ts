@@ -1,8 +1,14 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
+  test: {
+    // 全量并行下 jsdom + CodeMirror 用例耗时波动大，默认 5s 不足以覆盖负载尖峰
+    testTimeout: 15000,
+    minWorkers: 1,
+    maxWorkers: 4,
+  },
   server: {
     port: 5173,
     proxy: {
