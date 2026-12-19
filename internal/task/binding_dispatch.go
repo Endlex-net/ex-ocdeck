@@ -242,9 +242,9 @@ func (m *Manager) providerFor(providerID string) (appagent.Provider, error) {
 // C2/C6 残余修复（生产调用委托 registry 返回的 Provider 窄接口）：provider 实现
 // 可承载能力出口（非测试接缝形态）时优先返回能力出口桥（spiBridgeOCClient——
 // SessionControl/Status/Attention/Prompts/Titles 经 provider 出口，能力健康观测
-// reportConversion 在 SPI 出口内置）；Health/Probe/raw-SubscribeEvents/
-// ProbePromptAsyncCapability 无窄接口对应，桥内经 fallback（既有 OCClient 工厂）
-// 委托。provider 为测试接缝形态（窄接口 nil）或分派失败 → 维持既有工厂路径
+// reportConversion 在 SPI 出口内置）；Health/Probe/raw-SubscribeEvents 无窄接口对应，
+// 桥内经 fallback（既有 OCClient 工厂）委托；ProbePromptAsyncCapability 按 binding 分派。
+// provider 为测试接缝形态（窄接口 nil）或分派失败 → 维持既有工厂路径
 // （OCClient 显式测试接缝过渡裁决）。
 func (m *Manager) buildTaskOCClient(ctx context.Context, taskID string, opts appagent.Options) (OCClient, error) {
 	data, password, err := m.resolveRuntimeBinding(ctx, taskID)

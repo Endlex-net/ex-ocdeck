@@ -2,9 +2,10 @@
 // task.OCClient）：buildTaskOCClient 的主路径改为经 Provider.SessionControl/
 // StatusReader/AttentionIO/AsyncPrompt/TitleUpdater 出口调用——能力健康观测
 // （reportConversion）在 SPI 出口内置，生产调用不再绕过能力出口（C6）；
-// 无 SPI 窄接口对应的方法（Health/Probe/raw-SubscribeEvents/ProbePromptAsync-
-// Capability——探活与原始事件通道，非能力面）保留 OCClient fallback 工厂委托
-// （OCClient 测试接缝过渡裁决保持）。任务书契约：OCClient 仅留显式测试接缝+
+// 无 SPI 窄接口对应的方法（Health/Probe/raw-SubscribeEvents——探活与原始事件通道，
+// 非能力面）保留 OCClient fallback 工厂委托（OCClient 测试接缝过渡裁决保持）；
+// ProbePromptAsyncCapability 按 binding 分派（v2 → provider 探测出口，v1 → fallback）。
+// 任务书契约：OCClient 仅留显式测试接缝+
 // 非能力面 fallback；生产分派经 registry.Get（fail-closed）。
 package task
 
@@ -19,8 +20,8 @@ import (
 
 // spiBridgeOCClient 把 provider 窄接口出口包装为 OCClient（task 层生产调用桥）。
 // 有窄接口对应的方法经出口转发（出口自带 reportConversion 能力观测）；无对应的
-// 方法（Health/Probe/SubscribeEvents/ProbePromptAsyncCapability）经 fallback
-// （既有 OCClient 工厂——测试接缝与探活通道）。
+// 方法（Health/Probe/SubscribeEvents）经 fallback（既有 OCClient 工厂——测试接缝
+// 与探活通道）；ProbePromptAsyncCapability 见其方法注释。
 type spiBridgeOCClient struct {
 	p appagent.Provider
 	// binding 持久化 binding 本体（provider 出口入参）。
@@ -302,10 +303,24 @@ func (c *spiBridgeOCClient) PromptAsync(ctx context.Context, dir, sessionID, mes
 	}
 }
 
+// promptCapabilityProber 是 provider 上的 v2 prompt 能力探测出口（可选窄接口，仅
+// SPI v2 provider 实现）：端点与凭据由 provider 按 binding 解析，桥不持有传输细节。
+type promptCapabilityProber interface {
+	ProbePromptAsyncCapability(ctx context.Context, b domain.TaskBinding) appagent.ProbeCapabilityState
+}
+
+// ProbePromptAsyncCapability v2 binding 命中 v2 探测（GET /openapi.json），MUST NOT
+// 回落 v1 GET /doc；provider 未实现探测出口 → unknown（fail-closed）。v1/未知命名
+// 空间维持 fallback 既有通道。
 func (c *spiBridgeOCClient) ProbePromptAsyncCapability(ctx context.Context) appagent.ProbeCapabilityState {
-	// 无 SPI 窄接口对应（D7 能力探测经 GET /doc 传输细节；SPI 层能力状态经
-	// reportConversion 承载）——fallback 既有通道。
-	return c.fallback.ProbePromptAsyncCapability(ctx)
+	if c.binding.ProviderID != store.ProviderIDV2 {
+		return c.fallback.ProbePromptAsyncCapability(ctx)
+	}
+	prober, ok := c.p.(promptCapabilityProber)
+	if !ok {
+		return appagent.CapabilityUnknown
+	}
+	return prober.ProbePromptAsyncCapability(ctx, c.binding)
 }
 
 func (c *spiBridgeOCClient) UpdateSessionTitle(ctx context.Context, dir, id, title string) error {
