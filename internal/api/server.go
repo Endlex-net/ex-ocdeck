@@ -84,6 +84,9 @@ type Server struct {
 	// nil 时仅按命令行签名判定）。
 	providerRuntime providerRuntimeReader
 
+	// resourceSamples 进程资源时序采样读写（New 中由 *store.DB 注入；nil 时不采样、stats 端点 500）。
+	resourceSamples resourceSampleStore
+
 	// wsClients 单交互客户端注册表（design.md §21：同一终端新连接替换旧连接，4009）。
 	wsClients *wsClientRegistry
 
@@ -248,6 +251,7 @@ func New(cfg *config.Config, store StoreRO) *Server {
 		s.envs = NewEnvStoreAdapter(db)
 		s.lifecycleCfgs = NewLifecycleConfigStoreAdapter(db)
 		s.providerRuntime = db
+		s.resourceSamples = db
 	}
 	s.registerRoutes()
 	return s

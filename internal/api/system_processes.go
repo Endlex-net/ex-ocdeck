@@ -18,8 +18,17 @@ type providerRuntimeReader interface {
 	GetProviderRuntime(ctx context.Context, providerID, instanceID string) (rec storepkg.ProviderRuntimeRecord, ok bool, err error)
 }
 
+// resourceSampleStore 读写进程资源时序采样（*store.DB 满足；New 中注入，nil 时不采样、stats 端点 503）。
+type resourceSampleStore interface {
+	RecordResourceSample(ctx context.Context, now int64, row storepkg.ResourceSampleRow) error
+	ListResourceSampleBuckets(ctx context.Context, since int64) ([]storepkg.ResourceSampleBucket, error)
+}
+
 // systemPSTimeout 限定单次全量 ps 采集；超时按 ps 失败降级，避免轮询挂起。
 const systemPSTimeout = 2 * time.Second
+
+// systemProcessScan 为全量 ps 采集入口（生产为 procmon.Scan；测试替换以覆盖 ps 失败路径）。
+var systemProcessScan = procmon.Scan
 
 const (
 	procCategorySelf     = "self"
@@ -45,25 +54,34 @@ type systemProcessesDTO struct {
 }
 
 // registerSystemRoutes 注册系统进程资源监控端点（只读，不加任务锁，不依赖 git）。
+// 时序采样由后台采样器写入（system_processes_sampler.go），端点只读。
 func (s *Server) registerSystemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/system/processes", s.handleSystemProcesses)
+	mux.HandleFunc("GET /api/v1/system/processes/stats", s.handleSystemProcessStats)
 }
 
 func (s *Server) handleSystemProcesses(w http.ResponseWriter, r *http.Request) {
-	var lspProcs []lsp.ProcessInfo
-	if s.lsp != nil {
-		lspProcs = s.lsp.ProcessSnapshot()
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), systemPSTimeout)
-	defer cancel()
-	rows, err := procmon.Scan(ctx)
+	procs, err := s.collectSystemProcesses(r.Context())
 	if err != nil {
 		log.Printf("system processes: %v (degraded)", err)
 	}
 	writeJSONBody(w, http.StatusOK, systemProcessesDTO{
-		Processes:   buildSystemProcesses(os.Getpid(), lspProcs, rows, err == nil, s.verifiedServePID(r.Context())),
+		Processes:   procs,
 		CollectedAt: time.Now().Unix(),
 	})
+}
+
+// collectSystemProcesses 为 handler 与后台采样器共用的单轮采集路径。ps 失败时返回降级条目与非 nil err，
+// 由调用方决定记录或跳过；s.lsp 未注入时 lsp 条目为空。
+func (s *Server) collectSystemProcesses(ctx context.Context) ([]systemProcessDTO, error) {
+	var lspProcs []lsp.ProcessInfo
+	if s.lsp != nil {
+		lspProcs = s.lsp.ProcessSnapshot()
+	}
+	scanCtx, cancel := context.WithTimeout(ctx, systemPSTimeout)
+	defer cancel()
+	rows, err := systemProcessScan(scanCtx)
+	return buildSystemProcesses(os.Getpid(), lspProcs, rows, err == nil, s.verifiedServePID(ctx)), err
 }
 
 // verifiedServePID 返回 provider_runtime 中已验证的 v2 共享 serve pid；无记录、pid 为 NULL、

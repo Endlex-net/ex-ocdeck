@@ -98,7 +98,22 @@ export interface SystemProcess {
 }
 export interface SystemProcessesResponse {
   processes: SystemProcess[];
-  collectedAt: string;
+  collectedAt: number;
+}
+
+/** GET /api/v1/system/processes/stats?hours=24：5 分钟资源采样桶；无样本时段直接缺桶。 */
+export interface SystemProcessStatsBucket {
+  ts: number;
+  totalRssBytes: number;
+  totalCpuPercent: number;
+  selfRssBytes: number;
+  lspRssBytes: number;
+  opencodeRssBytes: number;
+  sampleCount: number;
+}
+export interface SystemProcessStatsResponse {
+  buckets: SystemProcessStatsBucket[];
+  collectedAt: number;
 }
 
 async function request<T>(
@@ -316,9 +331,13 @@ export const api = {
 
   serverStatus: () => request<ServerStatus>('GET', '/server/status'),
 
-  /** 进程资源快照（后端待接入）：前端每 5 秒轮询，离开资源 tab 即取消。 */
+  /** 进程资源快照：前端每 5 秒轮询，离开资源 tab 即取消。 */
   getSystemProcesses: (signal?: AbortSignal) =>
     request<SystemProcessesResponse>('GET', '/system/processes', undefined, undefined, signal),
+
+  /** 24 小时资源趋势；与进程快照共用 5 秒刷新节奏及取消信号。 */
+  getSystemProcessStats: (signal?: AbortSignal) =>
+    request<SystemProcessStatsResponse>('GET', '/system/processes/stats', undefined, { hours: '24' }, signal),
 
   /** 重启全局共享的 OpenCode 服务（v2 专属）：204 成功；422 invalid_state（v1 / 能力不可用 / 关闭中）；500 internal。 */
   restartAgentService: () => request<void>('POST', '/server/agent/restart'),

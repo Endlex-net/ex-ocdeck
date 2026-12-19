@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { api, ApiError, type SystemProcessesResponse } from '../api';
+import { api, ApiError, type SystemProcessesResponse, type SystemProcessStatsResponse } from '../api';
 import { SystemResourcePanel } from '../components/SystemResourcePanel';
 import { DEFAULT_PALETTE_CONFIG } from '../components/PaletteConfigPanel';
 import { SettingsPage } from '../pages/SettingsPage';
@@ -9,7 +9,7 @@ import { resolveRoute } from '../router';
 import { mount, stubMatchMedia } from './cm-test-env';
 
 vi.mock('../api', () => ({
-  api: { getSystemProcesses: vi.fn() },
+  api: { getSystemProcesses: vi.fn(), getSystemProcessStats: vi.fn() },
   ApiError: class ApiError extends Error {
     constructor(public readonly status: number, public readonly code: string, message: string) {
       super(message);
@@ -19,12 +19,24 @@ vi.mock('../api', () => ({
 
 const MIB = 1024 * 1024;
 const snapshot: SystemProcessesResponse = {
-  collectedAt: '2026-12-20T01:02:03Z',
+  collectedAt: 1797728523, // 2026-12-20T01:02:03Z
   processes: [
     { name: 'ocdeck-server', category: 'self', pid: 101, rssBytes: 256 * MIB, cpuPercent: 12.5, status: 'running' },
     { name: 'gopls', category: 'lsp', pid: 202, rssBytes: 128 * MIB, cpuPercent: 2, status: 'running' },
     { name: 'opencode service', category: 'opencode', pid: 303, rssBytes: 64 * MIB, cpuPercent: 0.5, status: 'running' },
   ],
+};
+const statsSnapshot: SystemProcessStatsResponse = {
+  collectedAt: snapshot.collectedAt,
+  buckets: [0, 1, 2].map((index) => ({
+    ts: Math.floor(snapshot.collectedAt / 300) * 300 - (2 - index) * 300,
+    totalRssBytes: (400 + index * 24) * MIB,
+    totalCpuPercent: 12 + index,
+    selfRssBytes: 256 * MIB,
+    lspRssBytes: 128 * MIB,
+    opencodeRssBytes: (16 + index * 24) * MIB,
+    sampleCount: 60,
+  })),
 };
 const cleanups: Array<() => void> = [];
 
@@ -49,8 +61,11 @@ function mountSettings() {
   return utils;
 }
 
-function mountPanel(loadProcesses = api.getSystemProcesses) {
-  const utils = mount(<SystemResourcePanel loadProcesses={loadProcesses} />);
+function mountPanel(
+  loadProcesses = api.getSystemProcesses,
+  loadStats = api.getSystemProcessStats,
+) {
+  const utils = mount(<SystemResourcePanel loadProcesses={loadProcesses} loadStats={loadStats} />);
   cleanups.push(utils.unmount);
   return utils;
 }
@@ -59,6 +74,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   stubMatchMedia(false);
   vi.mocked(api.getSystemProcesses).mockResolvedValue(snapshot);
+  vi.mocked(api.getSystemProcessStats).mockResolvedValue(statsSnapshot);
 });
 
 afterEach(async () => {
@@ -83,6 +99,13 @@ describe('SettingsPage 资源子标签', () => {
     expect(container.textContent).toContain('ocdeck-server');
     expect(container.textContent).toContain('256.0 MB');
     expect(container.textContent).toContain('全部相关进程合计（3 个进程）');
+    expect(container.querySelector('.resource-summary-value')?.textContent).toBe('448.0 MB');
+    expect(container.querySelector('.resource-summary-secondary')?.textContent).toContain('3 个');
+    expect(container.querySelector('.resource-summary-secondary')?.textContent).toContain('15.0%');
+    expect(container.querySelector('.resource-table tfoot .resource-number')?.textContent).toBe('448.0 MB');
+    expect(container.querySelector('.memory-trend-line')).not.toBeNull();
+    expect(api.getSystemProcessStats).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.getSystemProcessStats).mock.calls[0][0]).toBe(vi.mocked(api.getSystemProcesses).mock.calls[0][0]);
     expect(container.textContent).toContain('448.0 MB');
     expect(container.textContent).toContain('15.0%');
     expect(container.textContent).toContain('每 5 秒自动刷新');
@@ -140,6 +163,18 @@ describe('SettingsPage 资源子标签', () => {
     await settle();
     expect(container.textContent).toContain('120.0 MB');
     expect(container.textContent).toContain('刷新失败，当前显示上次采集结果。读取资源占用失败，请稍后重试。');
+    expect(api.getSystemProcessStats).toHaveBeenCalledTimes(3);
+  });
+
+  it('趋势接口失败不阻塞进程表格，不足两个桶时显示收集中', async () => {
+    const statsLoader = vi.fn().mockRejectedValue(new Error('stats offline'));
+    const { container } = mountPanel(api.getSystemProcesses, statsLoader);
+    await settle();
+
+    expect(container.querySelector('.resource-table')).not.toBeNull();
+    expect(container.querySelector('.od-alert-danger')).toBeNull();
+    expect(container.textContent).toContain('数据收集中，稍后可见趋势');
+    expect(container.querySelector('.memory-trend-svg')).toBeNull();
   });
 
   it('手动刷新保留现值，仅按钮显示进行态', async () => {

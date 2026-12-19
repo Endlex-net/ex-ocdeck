@@ -5,7 +5,10 @@ import {
   type SystemProcess,
   type SystemProcessCategory,
   type SystemProcessesResponse,
+  type SystemProcessStatsResponse,
 } from '../api';
+import { MemoryTrendChart } from './MemoryTrendChart';
+import { formatCPU, formatRSS } from './resource-format';
 
 const REFRESH_INTERVAL_MS = 5000;
 const GROUPS: { key: SystemProcessCategory; label: string; hint: string; empty: string }[] = [
@@ -14,19 +17,6 @@ const GROUPS: { key: SystemProcessCategory; label: string; hint: string; empty: 
   { key: 'opencode', label: '托管 opencode', hint: 'ocdeck 管理的 opencode service 与 CLI', empty: '未发现运行中的 opencode 进程。' },
 ];
 const INACTIVE_STATUSES = new Set(['not_running', 'not-started', 'not_started', 'stopped', 'exited']);
-const number1 = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-
-function formatRSS(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '—';
-  const gib = 1024 * 1024 * 1024;
-  if (bytes >= gib) return `${number1.format(bytes / gib)} GB`;
-  return `${number1.format(bytes / (1024 * 1024))} MB`;
-}
-
-function formatCPU(value: number): string {
-  if (!Number.isFinite(value) || value < 0) return '—';
-  return `${value.toFixed(1)}%`;
-}
 
 function statusLabel(status: string): string {
   const normalized = status.toLowerCase();
@@ -48,18 +38,21 @@ function errorMessage(error: unknown): string {
   return '读取资源占用失败，请稍后重试。';
 }
 
-function collectedTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
+function collectedTime(unixSeconds: number): string {
+  const date = new Date(unixSeconds * 1000);
+  if (Number.isNaN(date.getTime())) return '—';
   return date.toLocaleTimeString('zh-CN', { hour12: false });
 }
 
 export function SystemResourcePanel({
   loadProcesses = api.getSystemProcesses,
+  loadStats = api.getSystemProcessStats,
 }: {
   loadProcesses?: (signal?: AbortSignal) => Promise<SystemProcessesResponse>;
+  loadStats?: (signal?: AbortSignal) => Promise<SystemProcessStatsResponse>;
 }) {
   const [snapshot, setSnapshot] = useState<SystemProcessesResponse | null>(null);
+  const [stats, setStats] = useState<SystemProcessStatsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [manualBusy, setManualBusy] = useState(false);
   const [error, setError] = useState('');
@@ -74,13 +67,19 @@ export function SystemResourcePanel({
     abortRef.current = controller;
     const request = (async () => {
       try {
-        const next = await loadProcesses(controller.signal);
+        const [processResult, statsResult] = await Promise.allSettled([
+          loadProcesses(controller.signal),
+          loadStats(controller.signal),
+        ]);
         if (!mountedRef.current || controller.signal.aborted) return;
-        setSnapshot(next);
-        setError('');
-      } catch (cause) {
-        if (!mountedRef.current || controller.signal.aborted) return;
-        setError(errorMessage(cause));
+        if (processResult.status === 'fulfilled') {
+          setSnapshot(processResult.value);
+          setError('');
+        } else {
+          setError(errorMessage(processResult.reason));
+        }
+        // 趋势是辅助诊断：接口暂不可用或单次失败时保留旧数据，不影响进程表格。
+        if (statsResult.status === 'fulfilled') setStats(statsResult.value);
       } finally {
         if (mountedRef.current) {
           setLoading(false);
@@ -91,7 +90,7 @@ export function SystemResourcePanel({
     })();
     inFlightRef.current = request;
     return request;
-  }, [loadProcesses]);
+  }, [loadProcesses, loadStats]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -151,6 +150,23 @@ export function SystemResourcePanel({
       {loading && <div className="od-empty">正在读取进程资源…</div>}
       {!loading && snapshot && (
         <>
+          <div className="resource-summary" aria-label="当前资源合计">
+            <div className="resource-summary-primary">
+              <span className="resource-summary-label">当前总内存</span>
+              <strong className="resource-summary-value">{formatRSS(totalRSS)}</strong>
+            </div>
+            <dl className="resource-summary-secondary">
+              <div>
+                <dt>运行中进程</dt>
+                <dd>{activeCount} 个</dd>
+              </div>
+              <div>
+                <dt>CPU 合计</dt>
+                <dd>{formatCPU(totalCPU)}</dd>
+              </div>
+            </dl>
+          </div>
+          <MemoryTrendChart stats={stats} />
           <div className="resource-table-wrap">
             <table className="resource-table">
               <thead>

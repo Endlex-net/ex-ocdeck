@@ -72,7 +72,7 @@ func TestMigration0024_DiffReviewedScopeRebuild_FromPreReleaseCheck(t *testing.T
 	}
 
 	assertDiffReviewedScopeCheck(t, db)
-	assertMaxSchemaVersion(t, db, 24)
+	assertMaxSchemaVersion(t, db, 25)
 }
 
 // 新库：0021 已是最新 CHECK，0024 为等价空表重建，不影响既有行为（master 可写、branch 不可写）。
@@ -80,7 +80,7 @@ func TestMigration0024_FreshStoreIsNoop(t *testing.T) {
 	db := openTestDB(t)
 	seedProjectTask(t, db, "t1")
 	assertDiffReviewedScopeCheck(t, db)
-	assertMaxSchemaVersion(t, db, 24)
+	assertMaxSchemaVersion(t, db, 25)
 }
 
 // createPreReleaseStore 在 dataDir 下按真实迁移序列构造「0021 为 P0 旧 CHECK、0022/0023 已应用」的存量库，

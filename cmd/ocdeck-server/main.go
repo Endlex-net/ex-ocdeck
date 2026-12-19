@@ -502,6 +502,8 @@ func serveAndShutdown(ctx context.Context, tm *task.Manager, cfg *config.Config,
 		serveErr = err
 	} else {
 		notifier.Start(ctx)
+		// 进程资源后台采样：随 ctx 取消退出（与 HTTP 同生命周期，不 drain）。
+		srv.StartResourceSampler(ctx)
 		// HTTP 服务阻塞直到 ctx 取消（信号）或监听出错。
 		serveErr = srv.Serve(ctx)
 	}
