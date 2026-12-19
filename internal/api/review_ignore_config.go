@@ -1,4 +1,4 @@
-// review_ignore_config.go 实现 GET/PUT /api/v1/config/review-ignore（全局文件屏蔽规则，契约 §2.5 扩展：
+// Package api review_ignore_config.go 实现 GET/PUT /api/v1/config/review-ignore（全局文件屏蔽规则，契约 §2.5 扩展：
 // 与项目级规则 GET/PUT /api/v1/projects/{id}/review-ignore 取并集生效；镜像 branch_prefix_config.go）。
 package api
 
