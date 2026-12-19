@@ -1,7 +1,10 @@
 package api
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +12,7 @@ import (
 
 	"ocdeck/internal/infrastructure/lsp"
 	"ocdeck/internal/infrastructure/procmon"
+	storepkg "ocdeck/internal/infrastructure/store"
 )
 
 func findSystemProcess(t *testing.T, procs []systemProcessDTO, name string) systemProcessDTO {
@@ -29,14 +33,17 @@ func TestBuildSystemProcessesThreeCategories(t *testing.T) {
 		{PID: exitedPID, Root: "/wt/gone"}, // ps 成功但已不在输出中：视为已退出，跳过
 	}
 	rows := []procmon.Row{
+		{PID: 0, RSSBytes: 9 << 20, CPUPercent: 0.0, Args: "kernel_task"}, // pid 0 不得因 servePID 未设而误判
 		{PID: self, RSSBytes: 1 << 20, CPUPercent: 0.5, Args: "/bin/ocdeck-server"},
 		{PID: goplsPID, RSSBytes: 2 << 20, CPUPercent: 1.0, Args: "gopls serve"},
-		{PID: 400, RSSBytes: 3 << 20, CPUPercent: 2.0, Args: "opencode serve --port 4096"},
-		{PID: 401, RSSBytes: 4 << 20, CPUPercent: 0.1, Args: "opencode"},
+		{PID: 400, RSSBytes: 3 << 20, CPUPercent: 2.0, Args: "opencode serve --port 4096 --hostname 127.0.0.1"},
+		{PID: 401, RSSBytes: 4 << 20, CPUPercent: 0.1, Args: "opencode --server http://127.0.0.1:4096 --session ses_x"},
 		{PID: 402, RSSBytes: 5 << 20, CPUPercent: 0.0, Args: "vim opencode.go"},
+		{PID: 403, RSSBytes: 6 << 20, CPUPercent: 0.0, Args: "opencode serve --service"},
+		{PID: 404, RSSBytes: 7 << 20, CPUPercent: 0.0, Args: "opencode"},
 	}
 
-	got := buildSystemProcesses(self, lspProcs, rows, true)
+	got := buildSystemProcesses(self, lspProcs, rows, true, 0)
 	if len(got) != 4 {
 		t.Fatalf("processes = %+v, want 4 (self, gopls, opencode service, opencode cli)", got)
 	}
@@ -57,9 +64,42 @@ func TestBuildSystemProcessesThreeCategories(t *testing.T) {
 	}
 }
 
+func TestBuildSystemProcessesExcludesUserOpencode(t *testing.T) {
+	rows := []procmon.Row{
+		{PID: 402, Args: "vim opencode.go"},
+		{PID: 403, Args: "opencode serve --service"},
+		{PID: 404, Args: "opencode"},
+		{PID: 405, Args: "opencode-pty daemon --port 4096 --hostname 127.0.0.1"},
+		{PID: 406, Args: "/usr/local/bin/omm-gateway serve --port 4096 --hostname 127.0.0.1"},
+	}
+	got := buildSystemProcesses(100, nil, rows, true, 0)
+	if len(got) != 1 || got[0].Category != procCategorySelf {
+		t.Fatalf("processes = %+v, want self only", got)
+	}
+}
+
+func TestBuildSystemProcessesServePIDAttribution(t *testing.T) {
+	rows := []procmon.Row{
+		{PID: 500, RSSBytes: 1 << 20, Args: "/usr/local/libexec/serve-wrapper --flag"},                 // 签名不符，但为 DB 已验证 pid
+		{PID: 501, RSSBytes: 2 << 20, Args: "opencode serve --service"},                                // 用户自有，pid 不在 DB
+		{PID: 502, RSSBytes: 3 << 20, Args: "opencode serve --port 4097 --hostname 127.0.0.1"},         // 签名符合，pid 与 DB 不同（v1/多实例）
+		{PID: 503, RSSBytes: 4 << 20, Args: "opencode --server http://127.0.0.1:4096 --session ses_y"}, // DB pid 命中但签名为 cli：角色保持 cli
+	}
+	got := buildSystemProcesses(100, nil, rows, true, 500)
+	if len(got) != 4 {
+		t.Fatalf("processes = %+v, want self + 3 opencode", got)
+	}
+	want := map[int]string{500: "opencode service", 502: "opencode service", 503: "opencode cli"}
+	for _, p := range got[1:] {
+		if name, ok := want[p.PID]; !ok || p.Name != name || p.Category != procCategoryOpencode {
+			t.Fatalf("process = %+v, want one of %v", p, want)
+		}
+	}
+}
+
 func TestBuildSystemProcessesPSFailureKeepsSelfAndLSPUnavailable(t *testing.T) {
 	lspProcs := []lsp.ProcessInfo{{PID: 200, Root: "/wt/a"}}
-	got := buildSystemProcesses(100, lspProcs, nil, false)
+	got := buildSystemProcesses(100, lspProcs, nil, false, 0)
 	if len(got) != 2 {
 		t.Fatalf("processes = %+v, want self + gopls only", got)
 	}
@@ -131,5 +171,43 @@ func TestHandleSystemProcessesWithoutLSPService(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/system/processes", nil))
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"category":"lsp"`) {
 		t.Fatalf("status = %d body = %s, want 200 without lsp entries", rec.Code, rec.Body.String())
+	}
+}
+
+type fakeProviderRuntime struct {
+	rec      storepkg.ProviderRuntimeRecord
+	ok       bool
+	err      error
+	provider string
+	instance string
+}
+
+func (f *fakeProviderRuntime) GetProviderRuntime(_ context.Context, providerID, instanceID string) (storepkg.ProviderRuntimeRecord, bool, error) {
+	f.provider, f.instance = providerID, instanceID
+	return f.rec, f.ok, f.err
+}
+
+func TestVerifiedServePID(t *testing.T) {
+	cases := []struct {
+		name string
+		rt   providerRuntimeReader
+		want int
+	}{
+		{"not injected degrades", nil, 0},
+		{"no record", &fakeProviderRuntime{}, 0},
+		{"starting pid null", &fakeProviderRuntime{ok: true}, 0},
+		{"read error degrades", &fakeProviderRuntime{err: errors.New("db busy")}, 0},
+		{"verified pid", &fakeProviderRuntime{ok: true, rec: storepkg.ProviderRuntimeRecord{PID: sql.NullInt64{Int64: 64718, Valid: true}}}, 64718},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := &Server{providerRuntime: c.rt}
+			if got := s.verifiedServePID(context.Background()); got != c.want {
+				t.Fatalf("verifiedServePID() = %d, want %d", got, c.want)
+			}
+			if f, ok := c.rt.(*fakeProviderRuntime); ok && (f.provider != storepkg.ProviderIDV2 || f.instance != storepkg.ProviderInstanceV2Default) {
+				t.Fatalf("queried (%q, %q), want v2 default instance", f.provider, f.instance)
+			}
+		})
 	}
 }

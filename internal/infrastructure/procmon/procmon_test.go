@@ -75,11 +75,21 @@ func TestOpencodeRole(t *testing.T) {
 		wantRole string
 		wantOK   bool
 	}{
-		{"serve subcommand", "opencode serve --port 4096 --hostname 127.0.0.1", RoleService, true},
-		{"absolute path serve", "/usr/local/bin/opencode serve --port 4096", RoleService, true},
-		{"service flag", "opencode --service", RoleService, true},
-		{"bare cli", "opencode", RoleCLI, true},
-		{"cli attach", "/opt/bin/opencode attach http://127.0.0.1:4096", RoleCLI, true},
+		// 正例：ocdeck 托管签名
+		{"v2 shared serve", "opencode serve --port 50000 --hostname 127.0.0.1", RoleService, true},
+		{"v2 serve absolute path", "/Users/me/.ocdeck/bin/opencode serve --port 50000 --hostname 127.0.0.1", RoleService, true},
+		{"v1 runtime bare port", "opencode --port 50001 --hostname 127.0.0.1", RoleService, true},
+		{"tui attach to ocdeck serve", "opencode --server http://127.0.0.1:50000 --session ses_abc", RoleCLI, true},
+		// 负例：用户自有 opencode 与无关进程
+		{"user serve with service flag", "opencode serve --service", "", false},
+		{"user serve without hostname", "opencode serve --port 4096", "", false},
+		{"user serve non-loopback hostname", "opencode serve --port 4096 --hostname 0.0.0.0", "", false},
+		{"bare opencode", "opencode", "", false},
+		{"legacy attach subcommand", "/opt/bin/opencode attach http://127.0.0.1:4096", "", false},
+		{"server flag non-loopback", "opencode --server http://10.0.0.2:4096", "", false},
+		{"port value not numeric", "opencode --port --hostname 127.0.0.1", "", false},
+		{"opencode-pty daemon", "opencode-pty daemon --port 4096 --hostname 127.0.0.1", "", false},
+		{"omm-gateway", "/usr/local/bin/omm-gateway serve --port 4096 --hostname 127.0.0.1", "", false},
 		{"editor opening opencode.go", "vim opencode.go", "", false},
 		{"path containing opencode dir", "/Users/me/opencode-tools/bin/ocdeck-server", "", false},
 		{"ocdeck server with service flag", "ocdeck-server --service", "", false},

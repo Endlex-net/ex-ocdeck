@@ -80,6 +80,10 @@ type Server struct {
 	// lsp 为 gopls 语义 token / hover 旁路服务（SetLSPService 注入；nil 时端点 200 unavailable）。
 	lsp lspBackend
 
+	// providerRuntime 读取 v2 共享 serve 已验证 pid，用于系统进程监控归属（New 中由 *store.DB 注入；
+	// nil 时仅按命令行签名判定）。
+	providerRuntime providerRuntimeReader
+
 	// wsClients 单交互客户端注册表（design.md §21：同一终端新连接替换旧连接，4009）。
 	wsClients *wsClientRegistry
 
@@ -243,6 +247,7 @@ func New(cfg *config.Config, store StoreRO) *Server {
 		s.projs = NewProjectStoreAdapter(db)
 		s.envs = NewEnvStoreAdapter(db)
 		s.lifecycleCfgs = NewLifecycleConfigStoreAdapter(db)
+		s.providerRuntime = db
 	}
 	s.registerRoutes()
 	return s

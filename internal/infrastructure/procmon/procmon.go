@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -64,16 +63,34 @@ func ParsePS(out []byte) []Row {
 	return rows
 }
 
-// OpencodeRole 按命令行判定 opencode 进程角色；非 opencode 进程返回 ok=false。
+// OpencodeRole 按命令行判定 ocdeck 托管的 opencode 进程角色；非托管进程返回 ok=false。
 // 仅以 argv[0] 的 basename 为 opencode 判定，避免参数或路径中含 opencode 的进程误匹配
-// （如编辑器打开 opencode.go）。service：argv[1] 为 serve，或参数含 --service；其余为 cli。
+// （如编辑器打开 opencode.go）。托管签名与 opencode2 supervisor 的启动形态一致：
+//   - service：--port <N> 与 --hostname 127.0.0.1 成对出现（v2 `opencode serve ...`，
+//     v1 每任务 runtime `opencode --port ...` 均满足）；
+//   - cli：--server http://127.0.0.1:<port> 成对出现（TUI attach）。
+//
+// 用户自有 opencode（`opencode serve --service`、裸 `opencode`）不满足上述签名，一律 ok=false。
 func OpencodeRole(args string) (role string, ok bool) {
 	argv := strings.Fields(args)
 	if len(argv) == 0 || filepath.Base(argv[0]) != "opencode" {
 		return "", false
 	}
-	if (len(argv) > 1 && argv[1] == "serve") || slices.Contains(argv[1:], "--service") {
+	if _, err := strconv.Atoi(flagValue(argv, "--port")); err == nil && flagValue(argv, "--hostname") == "127.0.0.1" {
 		return RoleService, true
 	}
-	return RoleCLI, true
+	if strings.HasPrefix(flagValue(argv, "--server"), "http://127.0.0.1:") {
+		return RoleCLI, true
+	}
+	return "", false
+}
+
+// flagValue 返回 argv 中 flag 紧随其后的参数值；flag 缺失或位于末尾时返回 ""。
+func flagValue(argv []string, flag string) string {
+	for i := 0; i+1 < len(argv); i++ {
+		if argv[i] == flag {
+			return argv[i+1]
+		}
+	}
+	return ""
 }
