@@ -11,7 +11,7 @@ const REFRESH_INTERVAL_MS = 5000;
 const GROUPS: { key: SystemProcessCategory; label: string; hint: string; empty: string }[] = [
   { key: 'self', label: 'ocdeck 自身', hint: 'ocdeck server 进程', empty: '未上报 ocdeck server 进程。' },
   { key: 'lsp', label: '托管 LSP', hint: '由 ocdeck 进程池管理的 gopls', empty: '当前没有运行中的 gopls 进程。' },
-  { key: 'opencode', label: '外部 opencode', hint: 'opencode service 与 CLI', empty: '未发现运行中的 opencode 进程。' },
+  { key: 'opencode', label: '托管 opencode', hint: 'ocdeck 管理的 opencode service 与 CLI', empty: '未发现运行中的 opencode 进程。' },
 ];
 const INACTIVE_STATUSES = new Set(['not_running', 'not-started', 'not_started', 'stopped', 'exited']);
 const number1 = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -128,7 +128,7 @@ export function SystemResourcePanel({
       <div className="od-card-head resource-head">
         <div>
           <h2 id="resource-panel-title">进程资源</h2>
-          <p className="muted resource-description">查看 ocdeck、托管 LSP 与外部 opencode 进程的内存和 CPU 占用。</p>
+          <p className="muted resource-description">查看 ocdeck 自身及其托管的 LSP、opencode 进程的内存和 CPU 占用。</p>
         </div>
         <button
           type="button"

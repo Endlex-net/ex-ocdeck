@@ -70,7 +70,7 @@ afterEach(async () => {
 });
 
 describe('SettingsPage 资源子标签', () => {
-  it('深链直达，按自身 / 托管 LSP / 外部 opencode 分组并显示合计', async () => {
+  it('深链直达，按自身 / 托管 LSP / 托管 opencode 分组并显示合计', async () => {
     const { container } = mountSettings();
     await settle();
 
@@ -79,7 +79,7 @@ describe('SettingsPage 资源子标签', () => {
     expect(resolveRoute('/configs#resources')).toEqual({ kind: 'page', page: 'configs', fragment: 'resources' });
     expect(container.textContent).toContain('ocdeck 自身');
     expect(container.textContent).toContain('托管 LSP');
-    expect(container.textContent).toContain('外部 opencode');
+    expect(container.textContent).toContain('托管 opencode');
     expect(container.textContent).toContain('ocdeck-server');
     expect(container.textContent).toContain('256.0 MB');
     expect(container.textContent).toContain('全部相关进程合计（3 个进程）');
