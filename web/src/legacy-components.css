@@ -1205,13 +1205,32 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
 }
 
 .git-view-tab {
+  flex: 0 0 auto;
   border: 1px solid transparent;
   border-radius: 4px;
   background: none;
   color: var(--muted);
   font-size: 12px;
   padding: 2px 8px;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+/* 任务/工作区/master 与目录树共用一行：最短 240px 也保持单行；更极端宽度仅本行横滚。 */
+.git-scope-tabs {
+  min-width: 0;
+  gap: 3px;
+  padding-inline: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.git-scope-tabs::-webkit-scrollbar { display: none; }
+.git-scope-tabs .git-view-tab { padding-inline: 7px; }
+.git-scope-tabs .header-spacer { min-width: 0; }
+.git-scope-tabs > .btn {
+  flex: 0 0 auto;
+  padding-inline: 6px;
+  white-space: nowrap;
 }
 
 .git-view-tab:hover {
@@ -1743,20 +1762,20 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
 .diff-editor > .cm-editor {
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--bg);
+  background: var(--editor-bg);
 }
 
-/* 行底色直接复用全站软语义变量 --danger-soft/--success-soft（与列表 hover、徽标等同一套
-   淡色语言），双类作用域压过 merge 包 baseTheme 的明/暗固定色；明暗主题随变量自适应。 */
+/* 行底色使用 diff 独立变量（danger 5% / success 6%），不降低全站徽标与警告框对比度；
+   双类作用域压过 merge 包 baseTheme，明暗主题随语义变量自适应。 */
 .diff-view .diff-editor .cm-merge-a .cm-changedLine,
 .diff-view .diff-editor .cm-deletedChunk,
 .diff-view .diff-editor .cm-deletedLine {
-  background: var(--danger-soft);
+  background: var(--diff-deleted-line);
 }
 
 .diff-view .diff-editor .cm-merge-b .cm-changedLine,
 .diff-view .diff-editor .cm-insertedLine {
-  background: var(--success-soft);
+  background: var(--diff-added-line);
 }
 
 /* 变更词元高亮采用 GitHub 惯例：整行淡底色之上，仅在变更词/词元上叠稍强底色，
@@ -1766,12 +1785,12 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
    编辑器内容内）与并排 b 侧行内展示的删除文本。 */
 .diff-view .diff-editor .cm-merge-a .cm-changedText,
 .diff-view .diff-editor .cm-deletedText {
-  background: color-mix(in oklch, var(--danger) 30%, transparent);
+  background: color-mix(in oklch, var(--danger) 25%, transparent);
   border-radius: 2px;
 }
 
 .diff-view .diff-editor .cm-merge-b .cm-changedText {
-  background: color-mix(in oklch, var(--success) 30%, transparent);
+  background: color-mix(in oklch, var(--success) 25%, transparent);
   border-radius: 2px;
 }
 
@@ -1779,12 +1798,12 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
    替代 baseTheme 的大面积浓色块；扫视时靠色条定位变更行，比满底色 gutter 更克制。 */
 .diff-view .diff-editor .cm-merge-a .cm-changedLineGutter,
 .diff-view .diff-editor .cm-deletedLineGutter {
-  background: color-mix(in oklch, var(--danger) 20%, transparent);
+  background: color-mix(in oklch, var(--danger) 18%, transparent);
   box-shadow: inset 2px 0 0 var(--danger);
 }
 
 .diff-view .diff-editor .cm-merge-b .cm-changedLineGutter {
-  background: color-mix(in oklch, var(--success) 20%, transparent);
+  background: color-mix(in oklch, var(--success) 18%, transparent);
   box-shadow: inset 2px 0 0 var(--success);
 }
 
@@ -1804,11 +1823,11 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
 
 /* unified 视图：行底色/ gutter 与并排共用同一套语义（baseTheme 原为固定色 #bfb、#75d 等）。 */
 .diff-view .diff-editor .cm-inlineChangedLine {
-  background: var(--success-soft);
+  background: var(--diff-added-line);
 }
 
 .diff-view .diff-editor .cm-inlineChangedLineGutter {
-  background: color-mix(in oklch, var(--accent) 20%, transparent);
+  background: color-mix(in oklch, var(--accent) 18%, transparent);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
@@ -1828,18 +1847,18 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-a .cm-changedLine,
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-b .cm-changedLine,
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-inlineChangedLine {
-  background: color-mix(in oklch, var(--accent) 11%, var(--bg));
+  background: var(--diff-modified-line);
 }
 
 /* 纯新增行（b 侧/unified，组件层 .cm-diff-added 行级类）：绿 */
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-b .cm-diff-added {
-  background: var(--success-soft);
+  background: var(--diff-added-line);
 }
 
 /* 删除块（unified 视图）：中性灰淡底；未高亮文本淡化为灰（不覆盖语法高亮颜色，
    高亮词元保留原色） */
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedChunk {
-  background: color-mix(in oklch, var(--muted) 9%, var(--bg));
+  background: var(--diff-deleted-chunk);
   color: color-mix(in oklch, var(--muted) 75%, var(--fg));
 }
 
@@ -1855,27 +1874,27 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedChunk .cm-dele
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-a .cm-changedText,
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-b .cm-changedText,
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-inlineChangedLine .cm-changedText {
-  background: color-mix(in oklch, var(--accent) 30%, transparent);
+  background: color-mix(in oklch, var(--accent) 25%, transparent);
 }
 
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-b .cm-diff-added .cm-changedText {
-  background: color-mix(in oklch, var(--success) 30%, transparent);
+  background: color-mix(in oklch, var(--success) 25%, transparent);
 }
 
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedText {
-  background: color-mix(in oklch, var(--muted) 25%, transparent);
+  background: color-mix(in oklch, var(--muted) 20%, transparent);
 }
 
 /* gutter：修改蓝、删除灰（色条方案同 GitHub 默认，仅换色） */
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-a .cm-changedLineGutter,
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-b .cm-changedLineGutter,
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-changedLineGutter {
-  background: color-mix(in oklch, var(--accent) 20%, transparent);
+  background: color-mix(in oklch, var(--accent) 18%, transparent);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
-  background: color-mix(in oklch, var(--muted) 16%, transparent);
+  background: color-mix(in oklch, var(--muted) 14%, transparent);
   box-shadow: inset 2px 0 0 var(--muted);
 }
 
@@ -2197,15 +2216,26 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
 }
 
 /* ---------- 语法高亮 token 配色（classHighlighter 稳定 .tok-* 类，design D6/D7） ----------
-   GoLand / Darcula 原始前景色；明暗色值集中在 design-system.css 的 --syntax-*。
+   深色为 Material Deep Ocean .icls 原值；浅色变量保持既有 JetBrains Light 逻辑。
    同时覆盖 Lezer 与 legacy StreamLanguage：Go 的 variable → tok-variableName，
-   函数声明 def → tok-variableName tok-definition，转义/正则 → tok-string2。
+   函数声明 def → tok-variableName tok-definition，控制流另有 tok-controlKeyword。
    diff 增删、搜索与批注装饰继续走各自语义色。 */
 
-.tok-keyword,
+.tok-keyword {
+  color: var(--syntax-keyword);
+}
+
+html[data-theme="dark"] .tok-keyword {
+  font-style: italic;
+}
+
+.tok-controlKeyword {
+  color: var(--syntax-control);
+}
+
 .tok-atom,
 .tok-bool {
-  color: var(--syntax-keyword);
+  color: var(--syntax-constant);
 }
 
 .tok-string,
@@ -2225,10 +2255,22 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
 }
 
 .tok-typeName,
-.tok-className,
-.tok-namespace,
 .tok-macroName {
   color: var(--syntax-type);
+}
+
+/* Go interface 声明：DEFAULT_INTERFACE_NAME 绿斜体；struct/其他具名类型走下方 className 金黄。 */
+.tok-interfaceName {
+  color: var(--syntax-type);
+  font-style: var(--sem-interfaceType-style);
+}
+
+.tok-className {
+  color: var(--syntax-class);
+}
+
+.tok-namespace {
+  color: var(--syntax-namespace);
 }
 
 .tok-variableName,
@@ -2241,9 +2283,8 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
   color: var(--syntax-local);
 }
 
-/* Darcula 参数与局部变量为紫色斜体；浅色板保留原字体风格。 */
-html[data-theme="dark"] .tok-variableName.tok-local {
-  font-style: italic;
+.tok-parameter {
+  color: var(--syntax-parameter);
 }
 
 .tok-function,
@@ -2252,13 +2293,18 @@ html[data-theme="dark"] .tok-variableName.tok-local {
   color: var(--syntax-function);
 }
 
+/* GO_EXPORTED_FUNCTION / GO_LOCAL_FUNCTION：声明斜体，调用保持正体。 */
+html[data-theme="dark"] .tok-variableName.tok-definition {
+  font-style: italic;
+}
+
 .tok-propertyName {
   color: var(--syntax-property);
 }
 
 .tok-operator,
 .tok-punctuation {
-  color: var(--syntax-text);
+  color: var(--syntax-operator);
 }
 
 .tok-deleted {
@@ -2286,20 +2332,28 @@ html[data-theme="dark"] .tok-variableName.tok-local {
 /* 语义高亮叠加（review 语义层）：仅覆盖前景色与字形，不写 background，
    保 diff 增删底色、搜索命中与批注选区。语义 span 包住 classHighlighter 的 .tok-* 子元素，
    子元素自带 color 会压过继承值，故同时匹配 span 自身与后代（特异性 (0,3,0) > .tok-* (0,1,0)）。 */
-.cm-line .sem-tok.sem-funcDecl, .cm-line .sem-tok.sem-funcDecl * { color: var(--sem-funcDecl); }
-.cm-line .sem-tok.sem-methodDecl, .cm-line .sem-tok.sem-methodDecl * { color: var(--sem-methodDecl); }
-.cm-line .sem-tok.sem-funcCall, .cm-line .sem-tok.sem-funcCall * { color: var(--sem-funcCall); }
-.cm-line .sem-tok.sem-methodCall, .cm-line .sem-tok.sem-methodCall * { color: var(--sem-methodCall); }
-.cm-line .sem-tok.sem-type, .cm-line .sem-tok.sem-type * { color: var(--sem-type); }
-.cm-line .sem-tok.sem-interfaceType, .cm-line .sem-tok.sem-interfaceType * { color: var(--sem-interfaceType); }
-.cm-line .sem-tok.sem-builtinType, .cm-line .sem-tok.sem-builtinType * { color: var(--sem-builtinType); }
-.cm-line .sem-tok.sem-field, .cm-line .sem-tok.sem-field * { color: var(--sem-field); }
-.cm-line .sem-tok.sem-param, .cm-line .sem-tok.sem-param * { color: var(--sem-param); font-style: italic; }
-.cm-line .sem-tok.sem-paramDecl, .cm-line .sem-tok.sem-paramDecl * { color: var(--sem-paramDecl); font-style: italic; }
-.cm-line .sem-tok.sem-const, .cm-line .sem-tok.sem-const * { color: var(--sem-const); font-style: italic; }
-.cm-line .sem-tok.sem-constDecl, .cm-line .sem-tok.sem-constDecl * { color: var(--sem-constDecl); font-style: italic; }
-.cm-line .sem-tok.sem-namespace, .cm-line .sem-tok.sem-namespace * { color: var(--sem-namespace); }
+.cm-line .sem-tok.sem-funcDecl, .cm-line .sem-tok.sem-funcDecl * { color: var(--sem-funcDecl); font-style: var(--sem-funcDecl-style); }
+.cm-line .sem-tok.sem-methodDecl, .cm-line .sem-tok.sem-methodDecl * { color: var(--sem-methodDecl); font-style: var(--sem-methodDecl-style); }
+.cm-line .sem-tok.sem-funcCall, .cm-line .sem-tok.sem-funcCall * { color: var(--sem-funcCall); font-style: normal; }
+.cm-line .sem-tok.sem-methodCall, .cm-line .sem-tok.sem-methodCall * { color: var(--sem-methodCall); font-style: normal; }
+.cm-line .sem-tok.sem-type, .cm-line .sem-tok.sem-type * { color: var(--sem-type); font-style: normal; }
+.cm-line .sem-tok.sem-interfaceType, .cm-line .sem-tok.sem-interfaceType * { color: var(--sem-interfaceType); font-style: var(--sem-interfaceType-style); }
+.cm-line .sem-tok.sem-builtinType, .cm-line .sem-tok.sem-builtinType * { color: var(--sem-builtinType); font-style: normal; }
+.cm-line .sem-tok.sem-field, .cm-line .sem-tok.sem-field * { color: var(--sem-field); font-style: normal; }
+.cm-line .sem-tok.sem-param, .cm-line .sem-tok.sem-param * { color: var(--sem-param); font-style: normal; }
+.cm-line .sem-tok.sem-paramDecl, .cm-line .sem-tok.sem-paramDecl * { color: var(--sem-paramDecl); font-style: normal; }
+.cm-line .sem-tok.sem-const, .cm-line .sem-tok.sem-const * { color: var(--sem-const); font-style: normal; }
+.cm-line .sem-tok.sem-constDecl, .cm-line .sem-tok.sem-constDecl * { color: var(--sem-constDecl); font-style: normal; }
+.cm-line .sem-tok.sem-namespace, .cm-line .sem-tok.sem-namespace * { color: var(--sem-namespace); font-style: normal; }
 .cm-line .sem-tok.sem-variable, .cm-line .sem-tok.sem-variable * { color: var(--sem-variable); font-style: var(--sem-variable-style); }
+
+/* import 路径是不可再拆分的字符串边界：即使语义 decoration 意外覆盖字符串末段，
+   也不允许 namespace 等语义色进入；显式别名位于 .tok-string 外，不受影响。 */
+.cm-line .tok-string .sem-tok, .cm-line .tok-string .sem-tok *, .cm-line .sem-tok .tok-string, .cm-line .sem-tok .tok-string * { color: var(--syntax-string); }
+
+/* gopls 的 type declaration/reference 在 14 类契约中同为 type；用 legacy 声明上下文恢复声明色。 */
+.cm-line .tok-className .sem-tok, .cm-line .tok-className .sem-tok *, .cm-line .sem-tok .tok-className, .cm-line .sem-tok .tok-className * { color: var(--syntax-class); font-style: normal; }
+.cm-line .tok-interfaceName .sem-tok, .cm-line .tok-interfaceName .sem-tok *, .cm-line .sem-tok .tok-interfaceName, .cm-line .sem-tok .tok-interfaceName * { color: var(--syntax-type); font-style: var(--sem-interfaceType-style); }
 
 .tok-strikethrough {
   text-decoration: line-through;

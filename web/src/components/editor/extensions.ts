@@ -3,9 +3,10 @@ import { EditorState } from '@codemirror/state';
 import { EditorView, lineNumbers } from '@codemirror/view';
 import { syntaxHighlighting } from '@codemirror/language';
 import { classHighlighter, tagHighlighter, tags } from '@lezer/highlight';
+import { goInterfaceTypeTag, goParameterTag } from './go-darcula';
 
-/** classHighlighter 只输出 variable/property 基类；补充函数修饰符类，供 Darcula 声明/调用同色。 */
-const functionNameHighlighter = tagHighlighter([
+/** 补充 classHighlighter 未输出的函数、控制流与参数语义类，配色由 --syntax-* 统一驱动。 */
+const tokenClassHighlighter = tagHighlighter([
   {
     tag: [
       tags.function(tags.variableName),
@@ -15,6 +16,9 @@ const functionNameHighlighter = tagHighlighter([
     ],
     class: 'tok-function',
   },
+  { tag: tags.controlKeyword, class: 'tok-controlKeyword' },
+  { tag: goParameterTag, class: 'tok-parameter' },
+  { tag: goInterfaceTypeTag, class: 'tok-interfaceName' },
 ]);
 
 /**
@@ -30,7 +34,7 @@ const functionNameHighlighter = tagHighlighter([
 export const editableExtensions: Extension[] = [
   lineNumbers(),
   syntaxHighlighting(classHighlighter),
-  syntaxHighlighting(functionNameHighlighter),
+  syntaxHighlighting(tokenClassHighlighter),
 ];
 
 export const readOnlyExtensions: Extension[] = [
@@ -39,7 +43,7 @@ export const readOnlyExtensions: Extension[] = [
   lineNumbers(),
   EditorState.lineSeparator.of('\n'),
   syntaxHighlighting(classHighlighter),
-  syntaxHighlighting(functionNameHighlighter),
+  syntaxHighlighting(tokenClassHighlighter),
 ];
 
 /** 编辑器主题：颜色/字体全部跟随 design-system.css 设计变量，明暗主题经变量自动切换。
@@ -50,7 +54,7 @@ export const readOnlyExtensions: Extension[] = [
 export const editorTheme: Extension = EditorView.theme({
   '&': {
     color: 'var(--fg)',
-    backgroundColor: 'var(--bg)',
+    backgroundColor: 'var(--editor-bg)',
     fontFamily: 'var(--font-mono)',
     fontSize: '12px',
     caretColor: 'var(--editor-caret)',
@@ -58,10 +62,13 @@ export const editorTheme: Extension = EditorView.theme({
   '.cm-content': { caretColor: 'var(--editor-caret)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--editor-caret)' },
   '.cm-gutters': {
-    backgroundColor: 'var(--surface)',
+    backgroundColor: 'var(--editor-bg)',
     color: 'var(--muted)',
     border: 'none',
     borderRight: '1px solid var(--border)',
+  },
+  '.cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-content ::selection': {
+    backgroundColor: 'var(--editor-selection)',
   },
   '.cm-activeLine': { backgroundColor: 'transparent' },
   '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--fg)' },

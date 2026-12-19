@@ -396,8 +396,21 @@ describe('semantic 装饰与编辑 / 语法高亮叠加', () => {
       .split('\n').filter((line) => line.includes('.sem-tok'));
     expect(rules.length).toBeGreaterThan(0);
     for (const rule of rules) {
-      expect(rule).toMatch(/^\.cm-line \.sem-tok\.sem-\w+, \.cm-line \.sem-tok\.sem-\w+ \* \{ color: /);
       expect(rule).not.toMatch(/background/);
+      if (rule.includes('.tok-string')) {
+        expect(rule).toContain('color: var(--syntax-string)');
+        continue;
+      }
+      if (rule.includes('.tok-className')) {
+        expect(rule).toContain('color: var(--syntax-class)');
+        continue;
+      }
+      if (rule.includes('.tok-interfaceName')) {
+        expect(rule).toContain('color: var(--syntax-type)');
+        continue;
+      }
+      expect(rule).toMatch(/^\.cm-line \.sem-tok\.sem-\w+, \.cm-line \.sem-tok\.sem-\w+ \* \{ color: /);
     }
+    expect(rules.some((rule) => rule.includes('.tok-string .sem-tok'))).toBe(true);
   });
 });

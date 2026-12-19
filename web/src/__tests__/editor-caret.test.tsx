@@ -115,6 +115,9 @@ describe('editorTheme 光标接管', () => {
     expect(styleText).toMatch(/\.cm-cursor[^{]*\{[^}]*border-left-color:\s*var\(--editor-caret\)/);
     // 原生 caret 路径（无 drawSelection）：基座 &light .cm-content{caret-color:black} 必须被接管
     expect(styleText).toMatch(/\.cm-content[^{]*\{[^}]*caret-color:\s*var\(--editor-caret\)/);
+    expect(styleText).toMatch(/background-color:\s*var\(--editor-bg\)/);
+    expect(styleText).toMatch(/\.cm-gutters[^{]*\{[^}]*background-color:\s*var\(--editor-bg\)/);
+    expect(styleText).toMatch(/background-color:\s*var\(--editor-selection\)/);
     view.destroy();
     unmount();
   });

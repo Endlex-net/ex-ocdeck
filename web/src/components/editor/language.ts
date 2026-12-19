@@ -21,7 +21,7 @@ const languageLoaders: Record<string, () => Promise<Extension>> = {
   '.yaml': async () => (await import('@codemirror/lang-yaml')).yaml(),
   '.yml': async () => (await import('@codemirror/lang-yaml')).yaml(),
   // Go 无官方 lezer 语言包，走 legacy stream parser（design D7）；
-  // 轻量词法包装补函数、类型与局部变量 token（Darcula 语义前景色）。
+  // 轻量词法包装补函数、类型与局部变量 token（Material Deep Ocean 语义前景色）。
   '.go': async () => {
     const { go } = await import('@codemirror/legacy-modes/mode/go');
     return StreamLanguage.define(withDarculaGoHighlighting(go));

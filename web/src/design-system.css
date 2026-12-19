@@ -62,6 +62,13 @@
   --danger-soft: color-mix(in oklch, var(--danger) 10%, var(--bg));
   --info-soft: color-mix(in oklch, var(--info) 9%, var(--bg));
 
+  /* diff 行底色独立调低：长时间阅读需要弱干扰；全站徽标/警告仍使用上方 stronger soft 色。
+     引用语义变量，明暗主题自动重算，不覆盖 diff 词级与 gutter 的导航层次。 */
+  --diff-deleted-line: color-mix(in oklch, var(--danger) 5%, var(--editor-bg));
+  --diff-added-line: color-mix(in oklch, var(--success) 6%, var(--editor-bg));
+  --diff-modified-line: color-mix(in oklch, var(--accent) 5%, var(--editor-bg));
+  --diff-deleted-chunk: color-mix(in oklch, var(--muted) 4%, var(--editor-bg));
+
   /* 终端面板：跟随应用主题（亮色主题 = 浅底深字终端）。
      暗色组见 [data-theme="dark"]；xterm 配色常量与这组值对齐（terminal/theme.ts） */
   --term-bg: oklch(0.972 0.004 260); /* 比壳层冷灰一档，浅底下终端仍可分辨 */
@@ -76,26 +83,38 @@
 
   /* 编辑器光标（CM .cm-cursor border-left / caret-color 消费）：浅底用墨色（≈18:1 对比度） */
   --editor-caret: var(--ink);
+  /* 编辑器独立背景/选区：默认沿用页面；深色可单独试验，不改全局 --bg。 */
+  --editor-bg: var(--bg);
+  --editor-selection: color-mix(in oklch, var(--accent) 24%, transparent);
 
   /* 编辑器语法高亮：沿用 JetBrains Light 的绿字符串 / 灰注释 / 蓝数字，
      关键字按 GoLand 参照保留暖橙；独立 token，不消费品牌 accent 与 diff 语义色。 */
   --syntax-text: #1f2328;
   --syntax-keyword: #9e4a12;
+  --syntax-control: #9e4a12;
+  --syntax-constant: #9e4a12;
   --syntax-string: #067d17;
   --syntax-number: #1750eb;
   --syntax-comment: #707070;
   --syntax-type: #1f2328;
+  --syntax-class: #1f2328;
+  --syntax-namespace: #1f2328;
   --syntax-function: #00627a;
   --syntax-property: #1f2328;
   --syntax-local: #1f2328;
+  --syntax-parameter: #1f2328;
+  --syntax-operator: #1f2328;
 
   /* 语义高亮（review 语义层）：浅色板取 JetBrains Light 语义近似值，仅覆盖前景色。 */
   --sem-funcDecl: #00627a;
+  --sem-funcDecl-style: normal;
   --sem-methodDecl: #00627a;
+  --sem-methodDecl-style: normal;
   --sem-funcCall: #00627a;
   --sem-methodCall: #00627a;
   --sem-type: #7a3e9d;
   --sem-interfaceType: #7a3e9d;
+  --sem-interfaceType-style: normal;
   --sem-builtinType: #9e4a12;
   --sem-field: #871094;
   --sem-param: #871094;
@@ -162,34 +181,45 @@
 
   /* 编辑器光标：深底墨色不可见（CM 缺省黑），用户指定琥珀色 rgb(255,204,2) 的精确 oklch 等价（≈12:1 对比度） */
   --editor-caret: oklch(0.8652 0.1766 90.35);
+  /* 当前 #0F1113 与 Material #0F111A 的 OKLCH 50% 中值；仅编辑器局部试验。 */
+  --editor-bg: #0f1116;
 
-  /* GoLand / Darcula 原图：橙关键字、绿字符串、灰绿斜体注释、蓝数字、紫类型/局部变量。 */
-  --syntax-text: #a9b7c6;
-  --syntax-keyword: #cc7832;
-  --syntax-string: #6a8759;
-  --syntax-number: #6897bb;
-  --syntax-comment: #629755;
-  --syntax-type: #a571be;
-  --syntax-function: #ffc66d;
-  --syntax-property: #a9b7c6;
-  --syntax-local: #a571be;
+  /* Material Deep Ocean（.icls GO_* / DEFAULT_*）：词法与语义层共用同一色板。 */
+  --syntax-text: #c3d3de;
+  --syntax-keyword: #c792ea;
+  --syntax-control: #89ddff;
+  --syntax-constant: #f78c6c;
+  --syntax-string: #c3e88d;
+  --syntax-number: #f78c6c;
+  --syntax-comment: #717cb4;
+  --syntax-type: #c3e88d;
+  --syntax-class: #ffcb6b;
+  --syntax-namespace: #ffcb6b;
+  --syntax-function: #82aaff;
+  --syntax-property: #eeffff;
+  --syntax-local: #eeffe3;
+  --syntax-parameter: #f78c6c;
+  --syntax-operator: #89ddff;
 
-  /* 语义高亮：GoLand Darcula 实色（参照 Snipaste_2026-12-19_13-05-29.png）。 */
-  --sem-funcDecl: #ffc66d;
-  --sem-methodDecl: #ffc66d;
-  --sem-funcCall: #ffc66d;
-  --sem-methodCall: #ffc66d;
-  --sem-type: #a571be;
-  --sem-interfaceType: #a571be;
-  --sem-builtinType: #cc7832;
-  --sem-field: #a9b7c6;
-  --sem-param: #a571be;
-  --sem-paramDecl: #a571be;
-  --sem-const: #a571be;
-  --sem-constDecl: #a571be;
-  --sem-namespace: #a9b7c6;
-  --sem-variable: #a571be;
-  --sem-variable-style: italic;
+  /* LSP 类别到 GO_* / DEFAULT_* 的映射；字体样式仅深色启用 Material 配置。 */
+  --sem-funcDecl: var(--syntax-function);
+  --sem-funcDecl-style: italic;
+  --sem-methodDecl: var(--syntax-function);
+  --sem-methodDecl-style: italic;
+  --sem-funcCall: var(--syntax-function);
+  --sem-methodCall: var(--syntax-function);
+  --sem-type: var(--syntax-type);
+  --sem-interfaceType: var(--syntax-type);
+  --sem-interfaceType-style: italic;
+  --sem-builtinType: var(--syntax-type);
+  --sem-field: var(--syntax-property);
+  --sem-param: var(--syntax-parameter);
+  --sem-paramDecl: var(--syntax-parameter);
+  --sem-const: var(--syntax-constant);
+  --sem-constDecl: var(--syntax-constant);
+  --sem-namespace: var(--syntax-namespace);
+  --sem-variable: var(--syntax-local);
+  --sem-variable-style: normal;
 }
 
 /* 侧栏比内容区再深一档（VS Code 式层级），与终端区分（派生自 --bg，非新色相字面量） */
