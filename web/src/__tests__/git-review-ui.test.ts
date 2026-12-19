@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   buildFileTree,
   collectRows,
@@ -114,5 +116,18 @@ describe('ignorePrefill：屏蔽此文件模式预填（契约 §2.5.5）', () =
     expect(ignorePrefill('internal/api/git_test.go')).toBe('*_test.go');
     expect(ignorePrefill('web/src/App.tsx')).toBe('web/src/App.tsx');
     expect(ignorePrefill('README.md')).toBe('README.md');
+  });
+});
+
+describe('窄态作用域分段 CSS：禁止逐字竖排，溢出仅在分段行内横滚', () => {
+  const css = readFileSync(fileURLToPath(new URL('../legacy-components.css', import.meta.url)), 'utf8');
+
+  it('标签不收缩、不换行；作用域行 min-width 0 + overflow-x auto，目录树独立不收缩', () => {
+    expect(css).toMatch(/\.git-view-tab\s*\{[^}]*flex:\s*0 0 auto/);
+    expect(css).toMatch(/\.git-view-tab\s*\{[^}]*white-space:\s*nowrap/);
+    expect(css).toMatch(/\.git-scope-tabs\s*\{[^}]*min-width:\s*0/);
+    expect(css).toMatch(/\.git-scope-tabs\s*\{[^}]*overflow-x:\s*auto/);
+    expect(css).toMatch(/\.git-scope-tabs\s*>\s*\.btn\s*\{[^}]*flex:\s*0 0 auto/);
+    expect(css).toMatch(/\.git-scope-tabs\s*>\s*\.btn\s*\{[^}]*white-space:\s*nowrap/);
   });
 });

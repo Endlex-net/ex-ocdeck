@@ -202,11 +202,24 @@ describe('review-centric 前端：Git 面板（契约 §8）', () => {
     unmount();
   });
 
-  it('双视图：默认任务变更；切到未提交以 working 作用域重取列表与 diff', async () => {
+  it('窄态作用域分段使用短标签，tooltip 保留三种比较范围的完整语义', async () => {
+    const { container, unmount } = mount(<GitPanel taskID={TASK} projectID="p1" active />);
+    await until(() => rowPaths(container).includes('a.ts'));
+    const tabs = [...container.querySelectorAll<HTMLButtonElement>('.git-scope-tabs .git-view-tab')];
+    expect(tabs.map((el) => el.textContent)).toEqual(['任务', '工作区', 'master']);
+    expect(tabs.map((el) => el.title)).toEqual([
+      '任务变更：merge-base 以来的全部任务产物',
+      '未提交：HEAD 与工作区之间的增量',
+      'master 对比：当前工作区相对 master/main 基线',
+    ]);
+    unmount();
+  });
+
+  it('双视图：默认任务变更；切到工作区以 working 作用域重取列表与 diff', async () => {
     const { container, unmount } = mount(<GitPanel taskID={TASK} projectID="p1" active />);
     await until(() => rowPaths(container).includes('a.ts'));
     expect(api.gitStatus).toHaveBeenCalledWith(TASK, 'task');
-    clickButton(container, '未提交');
+    clickButton(container, '工作区');
     await until(() => vi.mocked(api.gitStatus).mock.calls.some((c) => c[1] === 'working'));
     act(() => container.querySelector<HTMLElement>('.git-file-path')!.click());
     await until(() => vi.mocked(api.gitDiff).mock.calls.some((c) => c[2] === 'working'));
@@ -405,7 +418,7 @@ describe('三模式切换竞态与阅读现场（契约 §8：Y2 门控 / loadin
     clickRow(container, 'a.ts');
     await until(() => vi.mocked(api.gitDiff).mock.calls.some((c) => c[2] === 'task'));
 
-    clickButton(container, '未提交');
+    clickButton(container, '工作区');
     await until(() => vi.mocked(api.gitDiff).mock.calls.some((c) => c[2] === 'working'));
     await act(async () => {
       workingDiff.resolve(diffOf({ fingerprint: 'fpW' }));
@@ -435,7 +448,7 @@ describe('三模式切换竞态与阅读现场（契约 §8：Y2 门控 / loadin
     clickRow(container, 'b.ts');
     await until(() => container.textContent?.includes('加载 diff…') ?? false);
 
-    clickButton(container, '未提交');
+    clickButton(container, '工作区');
     await until(() => rowPaths(container).length === 1);
     expect(container.textContent).toContain('点击左侧文件查看 diff。');
 
@@ -638,7 +651,7 @@ describe('M4 修订：全局 + 项目级屏蔽规则取并集（展示层）', (
   });
 });
 
-describe('M1：与 master 对比视图（master-view 契约）', () => {
+describe('M1：与 master视图（master-view 契约）', () => {
   const MASTER_TIP = '仓库无 master/main 分支';
   const segment = (container: HTMLElement, text: string) =>
     [...container.querySelectorAll<HTMLButtonElement>('.git-view-tabs button')].find(
@@ -678,14 +691,14 @@ describe('M1：与 master 对比视图（master-view 契约）', () => {
     vi.unstubAllGlobals();
   });
 
-  it('分段第三项「master 对比」：选中后以 master 作用域重取列表与 diff，标记已审携带 scope=master', async () => {
+  it('分段第三项「master」：选中后以 master 作用域重取列表与 diff，标记已审携带 scope=master', async () => {
     vi.mocked(api.gitStatus).mockImplementation(async () => ({
       branch: 'main', masterAvailable: true, masterRef: '', masterShortOid: '',
       files: [entry({ path: 'a.ts' })],
     }));
     const { container, unmount } = mount(<GitPanel taskID={TASK} projectID="p1" active />);
     await until(() => rowPaths(container).includes('a.ts'));
-    clickButton(container, 'master 对比');
+    clickButton(container, 'master');
     await until(() => vi.mocked(api.gitStatus).mock.calls.some((c) => c[1] === 'master'));
     clickRow(container, 'a.ts');
     await until(() => vi.mocked(api.gitDiff).mock.calls.some((c) => c[2] === 'master'));
@@ -701,8 +714,8 @@ describe('M1：与 master 对比视图（master-view 契约）', () => {
   it('master 请求竞态（字段可用、请求返回 invalid_state）：回落任务变更，不自动重试 master', async () => {
     const { container, unmount } = mount(<GitPanel taskID={TASK} projectID="p1" active />);
     await until(() => rowPaths(container).includes('a.ts'));
-    clickButton(container, 'master 对比');
-    await until(() => segment(container, '任务变更').className.includes('git-view-tab-active'));
+    clickButton(container, 'master');
+    await until(() => segment(container, '任务').className.includes('git-view-tab-active'));
     // 回落后不做任何自动重试：master 只请求一次
     await until(() => vi.mocked(api.gitStatus).mock.calls.some((c) => c[1] === 'task'));
     expect(vi.mocked(api.gitStatus).mock.calls.filter((c) => c[1] === 'master')).toHaveLength(1);
@@ -713,8 +726,8 @@ describe('M1：与 master 对比视图（master-view 契约）', () => {
     mockMasterGone();
     const { container, unmount } = mount(<GitPanel taskID={TASK} projectID="p1" active />);
     await until(() => rowPaths(container).includes('a.ts'));
-    expect(segment(container, 'master 对比').title).toBe(MASTER_TIP);
-    act(() => segment(container, 'master 对比').click());
+    expect(segment(container, 'master').title).toBe(MASTER_TIP);
+    act(() => segment(container, 'master').click());
     expect(vi.mocked(api.gitStatus).mock.calls.filter((c) => c[1] === 'master')).toHaveLength(0);
     unmount();
   });
@@ -727,7 +740,7 @@ describe('M1：与 master 对比视图（master-view 契约）', () => {
     );
     const { container, unmount } = mount(<GitPanel taskID={TASK} projectID="p1" active />);
     await until(() => rowPaths(container).includes('a.ts'));
-    await until(() => segment(container, 'master 对比').disabled);
+    await until(() => segment(container, 'master').disabled);
     expect(vi.mocked(api.gitStatus).mock.calls.filter((c) => c[1] === 'master')).toHaveLength(1);
     const calls = vi.mocked(api.gitStatus).mock.calls;
     expect(calls[calls.length - 1]).toEqual([TASK, 'task']);
@@ -743,7 +756,7 @@ describe('M1：与 master 对比视图（master-view 契约）', () => {
     const { container, unmount } = mount(<GitPanel taskID={TASK} projectID="p1" active />);
     await until(() => rowPaths(container).includes('a.ts'));
     expect(vi.mocked(api.gitStatus)).toHaveBeenCalledWith(TASK, 'master');
-    expect(segment(container, 'master 对比').className).toContain('git-view-tab-active');
+    expect(segment(container, 'master').className).toContain('git-view-tab-active');
     unmount();
   });
 
@@ -751,7 +764,7 @@ describe('M1：与 master 对比视图（master-view 契约）', () => {
     vi.mocked(api.gitStatus).mockResolvedValue({ branch: 'main', masterAvailable: true, masterRef: '', masterShortOid: '', files: [entry({ path: 'a.ts' })] });
     const { container, unmount } = mount(<GitPanel taskID={TASK} projectID="p1" active />);
     await until(() => rowPaths(container).includes('a.ts'));
-    clickButton(container, 'master 对比');
+    clickButton(container, 'master');
     await until(() => vi.mocked(api.gitStatus).mock.calls.some((c) => c[1] === 'master'));
     await until(() => rowPaths(container).includes('a.ts'));
     clickAria(container, 'a.ts 更多操作');
@@ -771,8 +784,8 @@ describe('M1：与 master 对比视图（master-view 契约）', () => {
     }));
     const { container, unmount } = mount(<GitPanel taskID={TASK} projectID="p1" active />);
     await until(() => rowPaths(container).includes('a.ts'));
-    expect(segment(container, 'master 对比').disabled).toBe(true);
-    expect(segment(container, 'master 对比').title).toBe(MASTER_TIP);
+    expect(segment(container, 'master').disabled).toBe(true);
+    expect(segment(container, 'master').title).toBe(MASTER_TIP);
     expect(vi.mocked(api.gitStatus).mock.calls.some((c) => c[1] === 'master')).toBe(false);
     // 不可用时不展示基线行
     expect(container.querySelector('.git-master-base')).toBeNull();
@@ -790,7 +803,7 @@ describe('M1：与 master 对比视图（master-view 契约）', () => {
     const { container, unmount } = mount(<GitPanel taskID={TASK} projectID="p1" active />);
     await until(() => rowPaths(container).includes('a.ts'));
     expect(container.querySelector('.git-master-base')).toBeNull();
-    clickButton(container, 'master 对比');
+    clickButton(container, 'master');
     await until(() => container.querySelector('.git-master-base') !== null);
     expect(container.querySelector('.git-master-base')!.textContent).toBe('基线 origin/master@a1b2c3d');
     unmount();
@@ -806,7 +819,7 @@ describe('M1：与 master 对比视图（master-view 契约）', () => {
     }));
     const { container, unmount } = mount(<GitPanel taskID={TASK} projectID="p1" active />);
     await until(() => rowPaths(container).includes('a.ts'));
-    clickButton(container, 'master 对比');
+    clickButton(container, 'master');
     await until(() => container.querySelector('.git-master-base') !== null);
     expect(container.querySelector('.git-master-base')!.textContent).toBe('基线 main@ffeedd0');
     unmount();

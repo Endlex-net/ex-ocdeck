@@ -90,9 +90,10 @@ interface DiffViewerProps {
   onWrapChange: (wrap: boolean) => void;
 }
 
-/** merge 视图共享配置（design D6）。timeout 为显式配置——merge 默认仅 scanLimit，无超时。 */
+/** merge 视图共享配置（design D6）。timeout 为显式配置——merge 默认仅 scanLimit，无超时。
+ *  不设 scanLimit：其整段降级阈值为 scanLimit×32 字符，文件稍大即把整段标为变更（大片虚假 diff 块）。 */
 const collapseUnchanged = { margin: 3, minSize: 4 };
-const diffConfig = { scanLimit: 500, timeout: 500 };
+const diffConfig = { timeout: 500 };
 /** git mode 常量（spec「文件 diff 查看」）：120000 symlink、160000 gitlink。 */
 const MODE_GITLINK = '160000';
 

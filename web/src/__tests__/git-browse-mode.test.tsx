@@ -112,7 +112,7 @@ describe('review-mode P0 前端：浏览模式', () => {
     expect(container.querySelector('.git-review-dot')).toBeNull();
     expect(container.querySelector('.git-files input[type="checkbox"]')).toBeNull();
     expect(container.querySelector('.git-commit-box')).toBeNull();
-    expect(container.textContent).not.toContain('未提交');
+    expect(container.textContent).not.toContain('工作区');
     expect(browseFileEl(container, 'README.md')).toBeTruthy();
     unmount();
   });
@@ -174,7 +174,7 @@ describe('review-mode P0 前端：浏览模式', () => {
     await until(() => container.textContent?.includes('二进制文件') ?? false);
     clickButton(container, '← 返回');
     await until(() => container.querySelector('.git-review-dot') !== null);
-    expect(container.textContent).toContain('未提交');
+    expect(container.textContent).toContain('工作区');
     expect(container.querySelector('.git-diff-header')?.textContent).toContain('a.ts');
     unmount();
   });

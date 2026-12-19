@@ -51,7 +51,12 @@ const REVIEW_TITLE = {
 
 /** 头部路径点击复制后的「已复制」/「复制失败」反馈时长。 */
 const PATH_COPY_FLASH_MS = 1200;
-const VIEW_LABEL: Record<ReviewScope, string> = { task: '任务变更', working: '未提交', master: 'master 对比' };
+const VIEW_LABEL: Record<ReviewScope, string> = { task: '任务', working: '工作区', master: 'master' };
+const VIEW_TITLE: Record<ReviewScope, string> = {
+  task: '任务变更：merge-base 以来的全部任务产物',
+  working: '未提交：HEAD 与工作区之间的增量',
+  master: 'master 对比：当前工作区相对 master/main 基线',
+};
 const MASTER_UNAVAILABLE_TIP = '仓库无 master/main 分支';
 const COMMIT_NOTICE = '请检查并提交当前改动。';
 /** 「同步给 AI」提交结果文案（按创建响应的 submission 状态区分，契约 §5.4）。 */
@@ -1276,7 +1281,7 @@ export function GitPanel({
 
             {sideMode === 'changes' && (
               <>
-                <div className="git-view-tabs">
+                <div className="git-view-tabs git-scope-tabs">
                   {(['task', 'working', 'master'] as const).map((v) => {
                     const unavailable = v === 'master' && !masterAvailable;
                     return (
@@ -1285,7 +1290,7 @@ export function GitPanel({
                         type="button"
                         className={view === v ? 'git-view-tab git-view-tab-active' : 'git-view-tab'}
                         disabled={unavailable}
-                        title={unavailable ? MASTER_UNAVAILABLE_TIP : undefined}
+                        title={unavailable ? MASTER_UNAVAILABLE_TIP : VIEW_TITLE[v]}
                         onClick={() => void switchView(v)}
                       >
                         {VIEW_LABEL[v]}
