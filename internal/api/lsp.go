@@ -1,0 +1,100 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"ocdeck/internal/infrastructure/git"
+	"ocdeck/internal/infrastructure/lsp"
+	"strconv"
+)
+
+// lspBackend 是 LSP 语义 token / hover 的窄端口。旁路增强层：端点全部 fail-open 为 200 + status。
+type lspBackend interface {
+	SemanticTokens(ctx context.Context, taskID, root, rel string) lsp.TokensResult
+	Hover(ctx context.Context, taskID, root, rel string, line, character int) lsp.HoverResult
+}
+
+// lspSemanticTokensDTO 的 data 为固定类别 4 元组扁平数组，legend 为类别名（下标即 categoryIndex）。
+type lspSemanticTokensDTO struct {
+	Status      string   `json:"status"`
+	ContentHash string   `json:"contentHash"`
+	Legend      []string `json:"legend"`
+	Data        []uint32 `json:"data"`
+	InstallHint string   `json:"installHint,omitempty"`
+}
+
+type lspHoverDTO struct {
+	Status      string          `json:"status"`
+	Contents    json.RawMessage `json:"contents"`
+	InstallHint string          `json:"installHint,omitempty"`
+}
+
+// SetLSPService 注入 LSP 旁路服务。未注入时端点返回 200 unavailable。
+func (s *Server) SetLSPService(svc lspBackend) {
+	s.lsp = svc
+}
+
+// registerLSPRoutes 注册 LSP 旁路端点。MUST NOT 挂在 /git/* 下，MUST NOT 调用 tryLockTask。
+func (s *Server) registerLSPRoutes(mux *http.ServeMux) {
+	if s.tasks == nil {
+		return
+	}
+	mux.HandleFunc("GET /api/v1/tasks/{id}/lsp/semantic-tokens", s.handleLSPSemanticTokens)
+	mux.HandleFunc("GET /api/v1/tasks/{id}/lsp/hover", s.handleLSPHover)
+}
+
+func (s *Server) handleLSPSemanticTokens(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("id")
+	rel := r.URL.Query().Get("path")
+	root, status := s.lspRoot(r.Context(), taskID, rel)
+	if status != "" {
+		writeJSONBody(w, http.StatusOK, lspSemanticTokensDTO{Status: string(status), Legend: []string{}, Data: []uint32{}})
+		return
+	}
+	res := s.lsp.SemanticTokens(r.Context(), taskID, root, rel)
+	writeJSONBody(w, http.StatusOK, lspSemanticTokensDTO{
+		Status:      string(res.Status),
+		ContentHash: res.ContentHash,
+		Legend:      res.Legend,
+		Data:        res.Data,
+		InstallHint: res.InstallHint,
+	})
+}
+
+func (s *Server) handleLSPHover(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("id")
+	q := r.URL.Query()
+	rel := q.Get("path")
+	line, errLine := strconv.Atoi(q.Get("line"))
+	character, errChar := strconv.Atoi(q.Get("character"))
+	root, status := s.lspRoot(r.Context(), taskID, rel)
+	if status == "" && (errLine != nil || errChar != nil || line < 0 || character < 0) {
+		status = lsp.StatusUnsupported
+	}
+	if status != "" {
+		writeJSONBody(w, http.StatusOK, lspHoverDTO{Status: string(status)})
+		return
+	}
+	res := s.lsp.Hover(r.Context(), taskID, root, rel, line, character)
+	writeJSONBody(w, http.StatusOK, lspHoverDTO{
+		Status:      string(res.Status),
+		Contents:    res.Contents,
+		InstallHint: res.InstallHint,
+	})
+}
+
+// lspRoot 为 LSP 端点解析任务 worktree：只读 DB 一次，不加任务锁。返回非空 status 时调用方直接 200 返回。
+func (s *Server) lspRoot(ctx context.Context, taskID, rel string) (root string, status lsp.Status) {
+	if s.lsp == nil {
+		return "", lsp.StatusUnavailable
+	}
+	if git.ValidateDiffPath(rel) != nil {
+		return "", lsp.StatusUnsupported
+	}
+	task, err := s.tasks.Get(ctx, taskID)
+	if err != nil {
+		return "", lsp.StatusUnavailable
+	}
+	return task.WorktreePath, ""
+}

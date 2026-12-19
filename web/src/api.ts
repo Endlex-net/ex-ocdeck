@@ -10,6 +10,7 @@ import type {
   FileEditRead,
   FileEditWriteInput,
   FileEditWriteResult,
+  LspSemanticTokensResponse,
   GitDiffResult,
   GitDiscardResult,
   GitRepoFilesResult,
@@ -90,6 +91,7 @@ async function request<T>(
   path: string,
   body?: unknown,
   query?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<T> {
   let url = `/api/v1${path}`;
   if (query) {
@@ -107,6 +109,7 @@ async function request<T>(
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
     });
   } catch {
     throw new ApiError(0, 'network_error', '无法连接服务端（ocdeck-server 未运行？）');
@@ -383,6 +386,15 @@ export const api = {
   /** 文件编辑写回：hash/换行风格/mode 不一致 409 零写盘；成功返回新 baseHash。 */
   gitFileWrite: (taskID: string, body: FileEditWriteInput) =>
     request<FileEditWriteResult>('POST', `/tasks/${taskID}/git/file`, body),
+  /** 语义高亮 token（后端并行实现；调用方须静默降级非 ok / 网络错误）。 */
+  lspSemanticTokens: (taskID: string, path: string, signal?: AbortSignal) =>
+    request<LspSemanticTokensResponse>(
+      'GET',
+      `/tasks/${taskID}/lsp/semantic-tokens`,
+      undefined,
+      { path },
+      signal,
+    ),
 
   /** base 为 `/projects/:id/env` 或 `/tasks/:id/env`，二者同构。 */
   getEnv: (base: string) => request<EnvResponse>('GET', base),

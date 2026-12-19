@@ -37,6 +37,7 @@ import (
 	"ocdeck/internal/infrastructure/branchprefix"
 	"ocdeck/internal/infrastructure/eventbus"
 	"ocdeck/internal/infrastructure/lifecycle"
+	"ocdeck/internal/infrastructure/lsp"
 	"ocdeck/internal/infrastructure/notify"
 	"ocdeck/internal/infrastructure/opencode"
 	"ocdeck/internal/infrastructure/opencode2"
@@ -410,6 +411,10 @@ func serveAndShutdown(ctx context.Context, tm *task.Manager, cfg *config.Config,
 		log.Printf("warning: uploads startup scan: %v (deferred to periodic cleanup)", err)
 	}
 	uploadOrch.Start(ctx)
+	// gopls 语义 token 旁路：订阅 task 生命周期释放进程；退出时全量收割（defer 晚于 shutdownRuntime）。
+	lspSvc := lsp.New()
+	lspSvc.Start(ctx, bus)
+	defer lspSvc.Stop(context.WithoutCancel(ctx))
 
 	// 启动 reconciliation（design.md §5/§10，HTTP 就绪前完成对账）。
 	// Reconcile 失败 MUST 拒绝开放 HTTP（fail-closed）：状态不确定时开放管理面会让用户操作
@@ -447,6 +452,8 @@ func serveAndShutdown(ctx context.Context, tm *task.Manager, cfg *config.Config,
 	// P1.6.5：消费侧注入同一 bus（经 eventSubscriberAdapter 适配 api.EventSubscriber；
 	// SSE 端点消费在 Phase 2 建立），须在 RebuildRoutes 前生效。
 	srv.SetEventSubscriber(eventSubscriberAdapter{bus})
+	// gopls 语义 token / hover 旁路（fail-open：未就绪或探测失败端点返回 unavailable）。
+	srv.SetLSPService(lspSvc)
 	// AI 配置 Store 注入 API 层（design.md D7 wiring）：单实例同时供给命名链。
 	// 沿用 SetTaskBackend 位置模式，须在 RebuildRoutes 前生效。
 	srv.SetAIConfigStore(aiStore)

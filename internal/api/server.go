@@ -77,6 +77,9 @@ type Server struct {
 	// RestartV2Server 满足。
 	agentRuntimeController agentRuntimeController
 
+	// lsp 为 gopls 语义 token / hover 旁路服务（SetLSPService 注入；nil 时端点 200 unavailable）。
+	lsp lspBackend
+
 	// wsClients 单交互客户端注册表（design.md §21：同一终端新连接替换旧连接，4009）。
 	wsClients *wsClientRegistry
 
@@ -265,6 +268,7 @@ func (s *Server) registerRoutes() {
 	s.registerProjectRoutes(apiMux)
 	s.registerTaskRoutes(apiMux)            // task 路由接入主 api 子 mux
 	s.registerGitRoutes(apiMux)             // git 状态/diff/commit/push（design.md §21）
+	s.registerLSPRoutes(apiMux)             // gopls 语义 token / hover 旁路（不走 /git/*，不加任务锁）
 	s.registerAnnotationRoutes(apiMux)      // 批注/提交（diff-review-workbench design.md D8）
 	s.registerEnvRoutes(apiMux)             // project/task env CRUD（design.md §21）
 	s.registerLifecycleConfigRoutes(apiMux) // project lifecycle config（design.md §8）

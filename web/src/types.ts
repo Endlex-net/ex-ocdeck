@@ -492,6 +492,37 @@ export interface NotificationIntent {
 // 与 internal/api/annotations.go、git.go 的 DTO 逐字对齐，字段一律 camelCase） ----------
 
 /** 批注锚定侧（annotationDTO.side）。 */
+/** 语义高亮归一化类别（后端 legend 归一化唯一契约；CSS 侧 `.sem-tok.sem-<category>` 与 `--sem-<category>` 同名）。 */
+export const SEMANTIC_TOKEN_CATEGORIES = [
+  'funcDecl',
+  'methodDecl',
+  'funcCall',
+  'methodCall',
+  'type',
+  'interfaceType',
+  'builtinType',
+  'field',
+  'param',
+  'paramDecl',
+  'const',
+  'constDecl',
+  'namespace',
+  'variable',
+] as const;
+export type SemanticTokenCategory = (typeof SEMANTIC_TOKEN_CATEGORIES)[number];
+
+/** GET /api/v1/tasks/{id}/lsp/semantic-tokens?path=<p>（后端冻结形状，非 ok 时其余字段可省略）。 */
+export interface LspSemanticTokensResponse {
+  status: 'ok' | 'warming' | 'unavailable' | 'unsupported';
+  /** SHA-256 小写 hex：UTF-8 字节，输入为 fileedit 规范化后的文档文本（CRLF/CR→\n、去 BOM）。 */
+  contentHash: string;
+  /** legend 为归一化类别名数组（类别名即 SEMANTIC_TOKEN_CATEGORIES 之一）。 */
+  legend: string[];
+  /** 扁平 4 元组：每 token 4 个整数 [deltaLine, deltaStartChar, length, categoryIndex]（UTF-16 坐标，无 modifiers）。
+   *  categoryIndex 为 legend 下标。 */
+  data: number[];
+}
+
 export type DiffSide = 'old' | 'new';
 
 /** 换行风格（diffreview.LineEnding）。 */
