@@ -11,10 +11,11 @@ import { MemoryTrendChart } from './MemoryTrendChart';
 import { formatCPU, formatRSS } from './resource-format';
 
 const REFRESH_INTERVAL_MS = 5000;
-const GROUPS: { key: SystemProcessCategory; label: string; hint: string; empty: string }[] = [
+const GROUPS: { key: SystemProcessCategory; label: string; hint: string; empty: string; hideWhenEmpty?: boolean }[] = [
   { key: 'self', label: 'ocdeck 自身', hint: 'ocdeck server 进程', empty: '未上报 ocdeck server 进程。' },
   { key: 'lsp', label: '托管 LSP', hint: '由 ocdeck 进程池管理的 gopls', empty: '当前没有运行中的 gopls 进程。' },
   { key: 'opencode', label: '托管 opencode', hint: 'ocdeck 管理的 opencode service 与 CLI', empty: '未发现运行中的 opencode 进程。' },
+  { key: 'shell', label: '托管 shell 命令', hint: 'opencode 启动的命令进程组', empty: '', hideWhenEmpty: true },
 ];
 const INACTIVE_STATUSES = new Set(['not_running', 'not-started', 'not_started', 'stopped', 'exited']);
 
@@ -127,7 +128,7 @@ export function SystemResourcePanel({
       <div className="od-card-head resource-head">
         <div>
           <h2 id="resource-panel-title">进程资源</h2>
-          <p className="muted resource-description">查看 ocdeck 自身及其托管的 LSP、opencode 进程的内存和 CPU 占用。</p>
+          <p className="muted resource-description">查看 ocdeck 自身及其托管的 LSP、opencode 进程和 shell 命令的内存与 CPU 占用。</p>
         </div>
         <button
           type="button"
@@ -181,6 +182,7 @@ export function SystemResourcePanel({
               <tbody>
                 {GROUPS.map((group) => {
                   const rows = processes.filter((process) => process.category === group.key);
+                  if (group.hideWhenEmpty && rows.length === 0) return null;
                   return (
                     <GroupRows key={group.key} label={group.label} hint={group.hint} empty={group.empty} rows={rows} />
                   );
@@ -216,9 +218,17 @@ function GroupRows({ label, hint, empty, rows }: { label: string; hint: string; 
         <tr className="resource-empty-row"><td colSpan={5}>{empty}</td></tr>
       ) : rows.map((process) => {
         const inactive = INACTIVE_STATUSES.has(process.status.toLowerCase());
+        const isShell = process.category === 'shell';
+        const displayName = isShell ? process.name.replace(/^shell:\s*/, '') : process.name;
         return (
           <tr key={`${process.category}:${process.name}:${process.pid}`}>
-            <th scope="row" className="resource-process-name">{process.name}</th>
+            <th
+              scope="row"
+              className={isShell ? 'resource-process-name resource-command-name' : 'resource-process-name'}
+              title={isShell ? displayName : undefined}
+            >
+              {displayName}
+            </th>
             <td className="resource-number">{!inactive && process.pid > 0 ? process.pid : '—'}</td>
             <td className="resource-number">{inactive ? '—' : formatRSS(process.rssBytes)}</td>
             <td className="resource-number">{inactive ? '—' : formatCPU(process.cpuPercent)}</td>

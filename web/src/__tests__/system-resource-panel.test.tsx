@@ -24,6 +24,7 @@ const snapshot: SystemProcessesResponse = {
     { name: 'ocdeck-server', category: 'self', pid: 101, rssBytes: 256 * MIB, cpuPercent: 12.5, status: 'running' },
     { name: 'gopls', category: 'lsp', pid: 202, rssBytes: 128 * MIB, cpuPercent: 2, status: 'running' },
     { name: 'opencode service', category: 'opencode', pid: 303, rssBytes: 64 * MIB, cpuPercent: 0.5, status: 'running' },
+    { name: 'shell: go test ./internal/...', category: 'shell', pid: 404, rssBytes: 96 * MIB, cpuPercent: 4.5, status: 'running' },
   ],
 };
 const statsSnapshot: SystemProcessStatsResponse = {
@@ -86,7 +87,7 @@ afterEach(async () => {
 });
 
 describe('SettingsPage 资源子标签', () => {
-  it('深链直达，按自身 / 托管 LSP / 托管 opencode 分组并显示合计', async () => {
+  it('深链直达，按自身 / 托管 LSP / 托管 opencode / shell 命令分组并显示合计', async () => {
     const { container } = mountSettings();
     await settle();
 
@@ -98,16 +99,25 @@ describe('SettingsPage 资源子标签', () => {
     expect(container.textContent).toContain('托管 opencode');
     expect(container.textContent).toContain('ocdeck-server');
     expect(container.textContent).toContain('256.0 MB');
-    expect(container.textContent).toContain('全部相关进程合计（3 个进程）');
-    expect(container.querySelector('.resource-summary-value')?.textContent).toBe('448.0 MB');
-    expect(container.querySelector('.resource-summary-secondary')?.textContent).toContain('3 个');
-    expect(container.querySelector('.resource-summary-secondary')?.textContent).toContain('15.0%');
-    expect(container.querySelector('.resource-table tfoot .resource-number')?.textContent).toBe('448.0 MB');
+    expect([...container.querySelectorAll('.resource-group-row th > span:first-child')].map((el) => el.textContent)).toEqual([
+      'ocdeck 自身', '托管 LSP', '托管 opencode', '托管 shell 命令',
+    ]);
+    const command = container.querySelector('.resource-command-name');
+    expect(command?.textContent).toBe('go test ./internal/...');
+    expect(command?.getAttribute('title')).toBe('go test ./internal/...');
+    expect(command?.closest('tr')?.textContent).toContain('404');
+    expect(command?.closest('tr')?.textContent).toContain('96.0 MB');
+    expect(command?.closest('tr')?.textContent).toContain('4.5%');
+    expect(container.textContent).toContain('全部相关进程合计（4 个进程）');
+    expect(container.querySelector('.resource-summary-value')?.textContent).toBe('544.0 MB');
+    expect(container.querySelector('.resource-summary-secondary')?.textContent).toContain('4 个');
+    expect(container.querySelector('.resource-summary-secondary')?.textContent).toContain('19.5%');
+    expect(container.querySelector('.resource-table tfoot .resource-number')?.textContent).toBe('544.0 MB');
     expect(container.querySelector('.memory-trend-line')).not.toBeNull();
     expect(api.getSystemProcessStats).toHaveBeenCalledTimes(1);
     expect(vi.mocked(api.getSystemProcessStats).mock.calls[0][0]).toBe(vi.mocked(api.getSystemProcesses).mock.calls[0][0]);
-    expect(container.textContent).toContain('448.0 MB');
-    expect(container.textContent).toContain('15.0%');
+    expect(container.textContent).toContain('544.0 MB');
+    expect(container.textContent).toContain('19.5%');
     expect(container.textContent).toContain('每 5 秒自动刷新');
     expect(container.textContent).toContain('采集于');
   });
@@ -137,6 +147,7 @@ describe('SettingsPage 资源子标签', () => {
 
     expect(container.textContent).toContain('当前没有运行中的 gopls 进程。');
     expect(container.textContent).toContain('未发现运行中的 opencode 进程。');
+    expect(container.textContent).not.toContain('托管 shell 命令');
     expect(container.querySelector('.od-alert-danger')).toBeNull();
     expect(container.textContent).toContain('全部相关进程合计（1 个进程）');
   });

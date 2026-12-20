@@ -10,6 +10,8 @@ import (
 	storepkg "ocdeck/internal/infrastructure/store"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -34,6 +36,7 @@ const (
 	procCategorySelf     = "self"
 	procCategoryLSP      = "lsp"
 	procCategoryOpencode = "opencode"
+	procCategoryShell    = "shell"
 
 	procStatusRunning     = "running"
 	procStatusUnavailable = "unavailable"
@@ -101,10 +104,11 @@ func (s *Server) verifiedServePID(ctx context.Context) int {
 	return int(rec.PID.Int64)
 }
 
-// buildSystemProcesses 组装 self / lsp / opencode 三类条目。psOK 为 false（ps 整体失败）时，
-// self 与已知 lsp 以 unavailable 保留，无 opencode 条目；psOK 为 true 时，已不在 ps 输出中的
+// buildSystemProcesses 组装 self / lsp / opencode / shell 条目。psOK 为 false（ps 整体失败）时，
+// self 与已知 lsp 以 unavailable 保留，无 opencode 与 shell 条目；psOK 为 true 时，已不在 ps 输出中的
 // lsp 进程视为已退出，跳过。opencode 条目仅含 ocdeck 托管进程：命令行签名命中（procmon.OpencodeRole），
 // 或 pid 等于 provider_runtime 已验证的 servePID（签名边缘兜底；servePID=0 表示无）。
+// serve 直接子进程中的 opencode-pty daemon 同属 opencode 条目，其后代命令进程按 shell 组归集（见 shellProcesses）。
 func buildSystemProcesses(self int, lspProcs []lsp.ProcessInfo, rows []procmon.Row, psOK bool, servePID int) []systemProcessDTO {
 	pid2Row := make(map[int]procmon.Row, len(rows))
 	for _, row := range rows {
@@ -120,6 +124,7 @@ func buildSystemProcesses(self int, lspProcs []lsp.ProcessInfo, rows []procmon.R
 		name := fmt.Sprintf("gopls (%s)", filepath.Base(p.Root))
 		out = append(out, newSystemProcess(name, procCategoryLSP, p.PID, row, ok))
 	}
+	hostSet := make(map[int]bool)
 	for _, row := range rows {
 		role, ok := procmon.OpencodeRole(row.Args)
 		if !ok && servePID > 0 && row.PID == servePID {
@@ -128,9 +133,123 @@ func buildSystemProcesses(self int, lspProcs []lsp.ProcessInfo, rows []procmon.R
 		if !ok {
 			continue
 		}
+		if role == procmon.RoleService {
+			hostSet[row.PID] = true
+		}
 		out = append(out, newSystemProcess("opencode "+role, procCategoryOpencode, row.PID, row, true))
 	}
+	var daemons []int
+	for _, row := range rows {
+		if !hostSet[row.PPID] || !procmon.IsPTYDaemon(row.Args) {
+			continue
+		}
+		daemons = append(daemons, row.PID)
+		out = append(out, newSystemProcess("opencode pty daemon", procCategoryOpencode, row.PID, row, true))
+	}
+	for _, pid := range daemons {
+		hostSet[pid] = true
+	}
+	return append(out, shellProcesses(rows, daemons, hostSet)...)
+}
+
+// shellProcesses 把 daemon 后代的命令进程按进程组归集为 shell 条目（每组一条，RSS / CPU 求和）。
+// 归集域为 daemon 的后代；组内若有进程已后台逃逸（reparent 到 ppid=1 但保留 pgid），且同组另有成员在归集域内，
+// 则按 pgid 闭包并入。hostSet（serve 与 daemon）的 pgid 不参与归集，避免把 serve 或同组 MCP 误纳。
+// 无 daemon 时不归集 shell 组。
+func shellProcesses(rows []procmon.Row, daemons []int, hostSet map[int]bool) []systemProcessDTO {
+	if len(daemons) == 0 {
+		return nil
+	}
+	excludedPGIDSet := make(map[int]bool)
+	for _, row := range rows {
+		if hostSet[row.PID] {
+			excludedPGIDSet[row.PGID] = true
+		}
+	}
+	ppid2Kids := make(map[int][]int)
+	for _, row := range rows {
+		ppid2Kids[row.PPID] = append(ppid2Kids[row.PPID], row.PID)
+	}
+	inScopeSet := make(map[int]bool)
+	queue := slices.Clone(daemons)
+	for len(queue) > 0 {
+		pid := queue[0]
+		queue = queue[1:]
+		for _, kid := range ppid2Kids[pid] {
+			if !inScopeSet[kid] {
+				inScopeSet[kid] = true
+				queue = append(queue, kid)
+			}
+		}
+	}
+	scopePGIDSet := make(map[int]bool)
+	for _, row := range rows {
+		if inScopeSet[row.PID] && row.PGID > 0 && !excludedPGIDSet[row.PGID] {
+			scopePGIDSet[row.PGID] = true
+		}
+	}
+	pgid2Members := make(map[int][]procmon.Row)
+	var pgids []int
+	for _, row := range rows {
+		if row.PGID <= 0 || excludedPGIDSet[row.PGID] || (!inScopeSet[row.PID] && !scopePGIDSet[row.PGID]) {
+			continue
+		}
+		if _, seen := pgid2Members[row.PGID]; !seen {
+			pgids = append(pgids, row.PGID)
+		}
+		pgid2Members[row.PGID] = append(pgid2Members[row.PGID], row)
+	}
+	out := make([]systemProcessDTO, 0, len(pgids))
+	for _, pgid := range pgids {
+		out = append(out, newShellProcess(pgid, pgid2Members[pgid]))
+	}
 	return out
+}
+
+// newShellProcess 以组根（pid == pgid）为名称与 pid 来源；组根已退出（后台逃逸残留）时取组内首个进程，pid 记 pgid。
+func newShellProcess(pgid int, members []procmon.Row) systemProcessDTO {
+	pid, args := pgid, members[0].Args
+	var rss int64
+	var cpu float64
+	for _, m := range members {
+		rss += m.RSSBytes
+		cpu += m.CPUPercent
+		if m.PID == pgid {
+			pid, args = m.PID, m.Args
+		}
+	}
+	return systemProcessDTO{
+		Name:       "shell: " + shellCommandName(args),
+		Category:   procCategoryShell,
+		PID:        pid,
+		RSSBytes:   rss,
+		CPUPercent: cpu,
+		Status:     procStatusRunning,
+	}
+}
+
+const shellNameMaxRunes = 60
+
+// shellCommandName 去掉 `zsh +o nomatch -c "..."` 包装层（仅 shell 作为 argv[0] 时），返回截断后的命令文本。
+// 单条命令被 zsh exec 优化时根进程即命令本身，原样返回。
+func shellCommandName(args string) string {
+	argv := strings.Fields(args)
+	cmd := args
+	if len(argv) > 0 {
+		switch filepath.Base(argv[0]) {
+		case "zsh", "bash", "sh":
+			for i := 1; i+1 < len(argv); i++ {
+				if argv[i] == "-c" {
+					cmd = strings.Join(argv[i+1:], " ")
+					break
+				}
+			}
+		}
+	}
+	if r := []rune(cmd); len(r) > shellNameMaxRunes {
+		cmd = string(r[:shellNameMaxRunes]) + "…"
+	}
+	return cmd
 }
 
 func newSystemProcess(name, category string, pid int, row procmon.Row, sampled bool) systemProcessDTO {

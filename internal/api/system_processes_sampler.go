@@ -45,6 +45,7 @@ func (s *Server) sampleSystemResources(ctx context.Context) {
 }
 
 // summarizeResourceSample 汇总运行中条目的总计与分组 rss / cpu，process_count 为运行中条目数。
+// shell 命令组按 opencode 桶计入 opencode_rss（不新增列）；分组 cpu 无列，仅计入总计 cpu。
 func summarizeResourceSample(procs []systemProcessDTO) storepkg.ResourceSampleRow {
 	var row storepkg.ResourceSampleRow
 	for _, p := range procs {
@@ -59,7 +60,7 @@ func summarizeResourceSample(procs []systemProcessDTO) storepkg.ResourceSampleRo
 			row.SelfRSSBytes += p.RSSBytes
 		case procCategoryLSP:
 			row.LSPRSSBytes += p.RSSBytes
-		case procCategoryOpencode:
+		case procCategoryOpencode, procCategoryShell:
 			row.OpencodeRSSBytes += p.RSSBytes
 		}
 	}

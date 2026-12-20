@@ -87,7 +87,7 @@ export class ApiError extends Error {
 }
 
 /** GET /api/v1/system/processes：进程资源快照；未运行进程可由后端省略或以 status 标注。 */
-export type SystemProcessCategory = 'self' | 'lsp' | 'opencode';
+export type SystemProcessCategory = 'self' | 'lsp' | 'opencode' | 'shell';
 export interface SystemProcess {
   name: string;
   category: SystemProcessCategory;
