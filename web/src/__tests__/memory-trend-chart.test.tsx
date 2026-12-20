@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
+import { act } from 'react';
 import type { SystemProcessStatsBucket, SystemProcessStatsResponse } from '../api';
 import {
   buildMemoryTrend,
@@ -35,6 +36,25 @@ function mountChart(buckets: SystemProcessStatsBucket[]) {
   const utils = mount(<MemoryTrendChart stats={stats(buckets)} />);
   cleanups.push(utils.unmount);
   return utils;
+}
+
+function mouseEnter(element: Element) {
+  act(() => {
+    element.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  });
+}
+
+function mouseLeave(element: Element) {
+  act(() => {
+    element.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+  });
+}
+
+function twoBuckets() {
+  return [
+    bucket(END_TS - MEMORY_BUCKET_SECONDS, 1024 * MIB),
+    bucket(END_TS, 2 * 1024 * MIB),
+  ];
 }
 
 afterEach(() => {
@@ -81,6 +101,36 @@ describe('24 小时内存趋势', () => {
     for (const path of paths) expect(path.getAttribute('d')?.match(/L/g)).toHaveLength(1);
     expect(container.querySelectorAll('.memory-trend-hit title')).toHaveLength(4);
     expect(container.textContent).toContain('断线处无采样');
+  });
+
+  it('hover 命中区域保持透明，仅显示定位准确的垂直十字线', () => {
+    const buckets = twoBuckets();
+    const model = buildMemoryTrend(buckets, END_TS);
+    const { container } = mountChart(buckets);
+    const hits = container.querySelectorAll('.memory-trend-hit');
+    expect(container.querySelector('.memory-trend-cursor')).toBeNull();
+
+    mouseEnter(hits[1]);
+
+    const cursor = container.querySelector('.memory-trend-cursor');
+    expect(cursor).not.toBeNull();
+    expect(cursor?.getAttribute('x1')).toBe(String(model.points[1].x));
+    expect(cursor?.getAttribute('x2')).toBe(String(model.points[1].x));
+    expect(cursor?.getAttribute('y1')).toBe(String(MEMORY_TREND_VIEWBOX.top));
+    expect(cursor?.getAttribute('y2')).toBe(String(MEMORY_TREND_VIEWBOX.bottom));
+    expect(cursor?.getAttribute('vector-effect')).toBe('non-scaling-stroke');
+    expect(hits[1].getAttribute('fill')).toBe('transparent');
+    expect(container.querySelector('.memory-trend-latest')?.tagName.toLowerCase()).toBe('rect');
+  });
+
+  it('mouseLeave 后移除垂直十字线', () => {
+    const { container } = mountChart(twoBuckets());
+    const hit = container.querySelectorAll('.memory-trend-hit')[0];
+    mouseEnter(hit);
+    expect(container.querySelector('.memory-trend-cursor')).not.toBeNull();
+
+    mouseLeave(hit);
+    expect(container.querySelector('.memory-trend-cursor')).toBeNull();
   });
 
   it.each([

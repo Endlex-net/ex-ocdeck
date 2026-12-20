@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { SystemProcessStatsBucket, SystemProcessStatsResponse } from '../api';
 import { formatRSS } from './resource-format';
 
@@ -105,9 +106,11 @@ function linePath(points: MemoryTrendPoint[]): string {
 }
 
 export function MemoryTrendChart({ stats }: { stats: SystemProcessStatsResponse | null }) {
+  const [hoveredTs, setHoveredTs] = useState<number | null>(null);
   const model = stats ? buildMemoryTrend(stats.buckets, trendEndTs(stats)) : null;
   const hasEnoughData = (model?.points.length ?? 0) >= 2;
   const hasGaps = (model?.segments.length ?? 0) > 1;
+  const hoveredPoint = model?.points.find((point) => point.ts === hoveredTs) ?? null;
   const view = MEMORY_TREND_VIEWBOX;
 
   return (
@@ -161,14 +164,34 @@ export function MemoryTrendChart({ stats }: { stats: SystemProcessStatsResponse 
               />
             ))}
             {model.segments.filter((segment) => segment.length === 1).map(([point]) => (
-              <circle key={point.ts} className="memory-trend-isolated" cx={point.x} cy={point.y} r={2} />
+              <rect
+                key={point.ts}
+                className="memory-trend-isolated"
+                x={point.x - 2}
+                y={point.y - 2}
+                width={4}
+                height={4}
+                vectorEffect="non-scaling-stroke"
+              />
             ))}
             {model.points.length > 0 && (
-              <circle
+              <rect
                 className="memory-trend-latest"
-                cx={model.points[model.points.length - 1].x}
-                cy={model.points[model.points.length - 1].y}
-                r={2.5}
+                x={model.points[model.points.length - 1].x - 2.5}
+                y={model.points[model.points.length - 1].y - 2.5}
+                width={5}
+                height={5}
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+            {hoveredPoint && (
+              <line
+                className="memory-trend-cursor"
+                x1={hoveredPoint.x}
+                x2={hoveredPoint.x}
+                y1={view.top}
+                y2={view.bottom}
+                vectorEffect="non-scaling-stroke"
               />
             )}
             {model.points.map((point) => (
@@ -178,6 +201,9 @@ export function MemoryTrendChart({ stats }: { stats: SystemProcessStatsResponse 
                 cx={point.x}
                 cy={point.y}
                 r={6}
+                fill="transparent"
+                onMouseEnter={() => setHoveredTs(point.ts)}
+                onMouseLeave={() => setHoveredTs((current) => current === point.ts ? null : current)}
               >
                 <title>{`${bucketTime(point.ts)}\n总内存 ${formatRSS(point.totalRssBytes)}`}</title>
               </circle>

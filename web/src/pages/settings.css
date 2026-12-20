@@ -264,9 +264,11 @@
   fill: transparent;
   cursor: crosshair;
 }
-.memory-trend-hit:hover {
-  fill: var(--accent);
-  opacity: 0.65;
+.memory-trend-cursor {
+  stroke: var(--accent);
+  stroke-width: 1;
+  opacity: 0.55;
+  pointer-events: none;
 }
 .memory-trend-x-axis {
   position: relative;
