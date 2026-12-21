@@ -9,6 +9,7 @@ import { mount, stubMatchMedia } from './cm-test-env';
 // 待审模式盖章后接续打开下一个待审文件（GitPanel toggleReviewed → nextPendingPath）。
 vi.mock('../api', () => ({
   api: {
+    lspStatus: vi.fn(async () => ({ status: 'idle' })),
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
     gitPush: vi.fn(),

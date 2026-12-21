@@ -44,6 +44,7 @@ function setNarrow(next: boolean): void {
 
 vi.mock('../api', () => ({
   api: {
+    lspStatus: vi.fn(async () => ({ status: 'idle' })),
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
     gitPush: vi.fn(),

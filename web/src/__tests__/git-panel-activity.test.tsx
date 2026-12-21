@@ -17,6 +17,7 @@ import { flushUI, mount, rerender, stubMatchMedia } from './cm-test-env';
 
 vi.mock('../api', () => ({
   api: {
+    lspStatus: vi.fn(async () => ({ status: 'idle' })),
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
     gitPush: vi.fn(),

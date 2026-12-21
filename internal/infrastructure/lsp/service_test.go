@@ -227,6 +227,70 @@ func TestProberNegativeCacheIsNotReprobed(t *testing.T) {
 	}
 }
 
+func TestServerStatusIdleBeforeAnyRequest(t *testing.T) {
+	f := newFakeFixture(t, "")
+	if got := f.svc.ServerStatus(f.root); got.State != ServerIdle {
+		t.Fatalf("status = %+v, want idle", got)
+	}
+	if n := countStarts(f.starts); n != 0 {
+		t.Fatalf("status query spawned gopls %d times, want 0", n)
+	}
+}
+
+func TestServerStatusReadyAfterOKRequest(t *testing.T) {
+	f := newFakeFixture(t, "")
+	if res := f.svc.SemanticTokens(context.Background(), "t1", f.root, "a.go"); res.Status != StatusOK {
+		t.Fatalf("status = %q, want ok", res.Status)
+	}
+	if got := f.svc.ServerStatus(f.root); got.State != ServerReady {
+		t.Fatalf("status = %+v, want ready", got)
+	}
+}
+
+func TestServerStatusWarmingDuringColdStart(t *testing.T) {
+	f := newFakeFixture(t, "slow")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.svc.SemanticTokens(ctx, "t1", f.root, "a.go")
+	}()
+	waitFor(t, func() bool { return f.svc.ServerStatus(f.root).State == ServerWarming })
+	cancel()
+	<-done
+	waitFor(t, func() bool { return f.svc.ServerStatus(f.root).State != ServerWarming })
+}
+
+func TestServerStatusUnavailableWhenNotInstalled(t *testing.T) {
+	f := newFakeFixture(t, "")
+	spec := serverSpecs[0]
+	f.svc.pool.probe.mu.Lock()
+	f.svc.pool.probe.binary2Result[spec.Binary] = probeResult{at: time.Now()}
+	f.svc.pool.probe.mu.Unlock()
+	got := f.svc.ServerStatus(f.root)
+	if got.State != ServerUnavailable || got.Detail != detailNotInstalled || got.InstallHint != spec.InstallHint {
+		t.Fatalf("status = %+v, want unavailable with install hint", got)
+	}
+}
+
+func TestServerStatusCrashThenCooldown(t *testing.T) {
+	f := newFakeFixture(t, "crash")
+	ctx := context.Background()
+	f.svc.SemanticTokens(ctx, "t1", f.root, "a.go")
+	if got := f.svc.ServerStatus(f.root); got.State != ServerUnavailable || got.Detail != detailCrashed {
+		t.Fatalf("status after one crash = %+v, want unavailable %q", got, detailCrashed)
+	}
+	for range crashLimit - 1 {
+		f.svc.SemanticTokens(ctx, "t1", f.root, "a.go")
+	}
+	if got := f.svc.ServerStatus(f.root); got.State != ServerUnavailable || got.Detail != detailCooling {
+		t.Fatalf("status after breaker trips = %+v, want unavailable %q", got, detailCooling)
+	}
+	if n := countStarts(f.starts); n != crashLimit {
+		t.Fatalf("status queries spawned gopls; starts = %d, want %d", n, crashLimit)
+	}
+}
+
 func equalUint32(a, b []uint32) bool {
 	if len(a) != len(b) {
 		return false

@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -240,6 +241,37 @@ func (p *pool) sweep(ctx context.Context, now time.Time) {
 	p.drop(ctx, func(_ sessionKey, s *session) bool {
 		return now.Sub(s.lastUsed) >= idleTimeout
 	})
+}
+
+const (
+	detailWorktree     = "worktree 不可用"
+	detailNotInstalled = "gopls 未安装"
+	detailCrashed      = "gopls 进程刚崩溃"
+	detailCooling      = "gopls 连续崩溃，熔断冷却中"
+	detailNoSupport    = "工作区不受 gopls 支持"
+)
+
+// state 只读返回 key 的状态，不触发启动。优先级：存活会话 > 启动在途 > 进程已退出未摘除 > 不支持 > 熔断冷却 > 刚崩溃 > 空闲。
+func (p *pool) state(key sessionKey) (state ServerState, detail string) {
+	now := time.Now()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s, hasSess := p.sessions[key]
+	switch {
+	case hasSess && s.client.alive():
+		return ServerReady, ""
+	case p.starts[key] != nil:
+		return ServerWarming, ""
+	case hasSess:
+		return ServerUnavailable, detailCrashed
+	case p.unsupported[key]:
+		return ServerUnavailable, detailNoSupport
+	case now.Before(p.cooldown[key]):
+		return ServerUnavailable, detailCooling
+	case slices.ContainsFunc(p.crashes[key], func(t time.Time) bool { return now.Sub(t) < crashWindow }):
+		return ServerUnavailable, detailCrashed
+	}
+	return ServerIdle, ""
 }
 
 // processes 复制运行中会话的 (pid, root)。仅在 p.mu 内读内存表，调用方据此做系统采集时不持锁。

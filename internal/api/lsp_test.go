@@ -27,7 +27,13 @@ type lspFakeBackend struct {
 	tokens          lsp.TokensResult
 	procs           []lsp.ProcessInfo
 	nav             lsp.NavigateResult
+	state           lsp.ServerStatusResult
 	gotIncludeTests bool
+}
+
+func (f *lspFakeBackend) ServerStatus(string) lsp.ServerStatusResult {
+	f.calls++
+	return f.state
 }
 
 func (f *lspFakeBackend) Navigate(_ context.Context, _, _, _ string, _, _ int, includeTests bool) lsp.NavigateResult {

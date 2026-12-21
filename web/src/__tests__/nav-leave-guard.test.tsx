@@ -33,6 +33,7 @@ vi.mock('../components/diff/DiffViewer', async () => {
 
 vi.mock('../api', () => ({
   api: {
+    lspStatus: vi.fn(async () => ({ status: 'idle' })),
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
     gitFiles: vi.fn(),

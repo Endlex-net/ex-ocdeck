@@ -20,6 +20,7 @@ vi.mock('../components/nav/nav-external', async (importOriginal) => ({
 
 vi.mock('../api', () => ({
   api: {
+    lspStatus: vi.fn(async () => ({ status: 'idle' })),
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
     gitFiles: vi.fn(),
@@ -265,15 +266,35 @@ describe('符号导航：外部目标与语义索引状态', () => {
     unmount();
   });
 
-  it('warming：轻量提示「语义索引准备中」，不打开任何目标', async () => {
+  it('warming：轻量提示「LSP 启动中，稍后重试」，不打开任何目标；navigate 完成后补拉 LSP 状态', async () => {
     vi.mocked(api.lspNavigate).mockResolvedValue({ status: 'warming' } as LspNavigateResponse);
+    const { container, unmount } = mount(<GitPanel taskID="t1" active />);
+    await until(() => container.querySelector('.git-review-dot') !== null);
+    const statusBefore = vi.mocked(api.lspStatus).mock.calls.length;
+    const view = await openBrowse(container, 'src/a.ts');
+    armSymbol(view, 0, 5, 1);
+    cmdClick(view);
+    await until(() => container.textContent?.includes('LSP 启动中，稍后重试') === true);
+    expect(editorOf(container)?.state.doc.toString()).toBe(CONTENT['src/a.ts']);
+    await until(() => vi.mocked(api.lspStatus).mock.calls.length > statusBefore);
+    unmount();
+  });
+
+  it('库外定义带 hover：信息卡展示签名（首个代码块）与文档正文', async () => {
+    vi.mocked(api.lspNavigate).mockResolvedValue({
+      status: 'ok',
+      kind: 'definition',
+      target: { path: '', line: 3, character: 0, external: true, externalPath: '/opt/lib/x.go' },
+      hover: { contents: '```go\nfunc Open(p string) error\n```\n\nOpen 打开文件。' },
+    } as LspNavigateResponse);
     const { container, unmount } = mount(<GitPanel taskID="t1" active />);
     await until(() => container.querySelector('.git-review-dot') !== null);
     const view = await openBrowse(container, 'src/a.ts');
     armSymbol(view, 0, 5, 1);
     cmdClick(view);
-    await until(() => container.textContent?.includes('语义索引准备中') === true);
-    expect(editorOf(container)?.state.doc.toString()).toBe(CONTENT['src/a.ts']);
+    await until(() => container.querySelector('.nav-external-sig') !== null);
+    expect(container.querySelector('.nav-external-sig')?.textContent).toBe('func Open(p string) error');
+    expect(container.querySelector('.nav-external-doc')?.textContent).toContain('Open 打开文件。');
     unmount();
   });
 });

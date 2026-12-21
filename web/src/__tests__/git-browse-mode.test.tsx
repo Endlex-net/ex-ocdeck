@@ -10,6 +10,7 @@ import { mount, stubMatchMedia } from './cm-test-env';
 // review-mode P0 §3.4 浏览模式：全仓树只读打开、降级占位、一级返回、与变更模式状态隔离。
 vi.mock('../api', () => ({
   api: {
+    lspStatus: vi.fn(async () => ({ status: 'idle' })),
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
     gitFiles: vi.fn(),

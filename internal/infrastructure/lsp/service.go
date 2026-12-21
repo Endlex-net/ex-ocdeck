@@ -123,6 +123,38 @@ func (s *Service) ProcessSnapshot() []ProcessInfo {
 	return s.pool.processes()
 }
 
+// ServerState 是 gopls 对 worktree 的只读状态，即状态端点的 status 字段。
+type ServerState string
+
+const (
+	ServerIdle        ServerState = "idle"
+	ServerWarming     ServerState = "warming"
+	ServerReady       ServerState = "ready"
+	ServerUnavailable ServerState = "unavailable"
+)
+
+// ServerStatusResult 的 Detail 说明 unavailable 原因；InstallHint 仅在 gopls 未安装时给出。
+type ServerStatusResult struct {
+	State       ServerState
+	Detail      string
+	InstallHint string
+}
+
+// ServerStatus 只读汇报 root 的 gopls 状态：不探测二进制、不启动进程、不触发冷启动。
+// 未安装取最近一次探测的负缓存；从未探测过的 worktree 视为 idle。
+func (s *Service) ServerStatus(root string) ServerStatusResult {
+	spec := serverSpecs[0] // 当前仅注册 gopls
+	canon, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return ServerStatusResult{State: ServerUnavailable, Detail: detailWorktree}
+	}
+	if s.pool.probe.missing(spec) {
+		return ServerStatusResult{State: ServerUnavailable, Detail: detailNotInstalled, InstallHint: spec.InstallHint}
+	}
+	state, detail := s.pool.state(sessionKey{lang: spec.Lang, root: canon})
+	return ServerStatusResult{State: state, Detail: detail}
+}
+
 // SemanticTokens 返回 rel 的 gopls 语义 token。任何失败以 Status 表达，不返回 error。
 func (s *Service) SemanticTokens(ctx context.Context, taskID, root, rel string) TokensResult {
 	res := TokensResult{Legend: tokenCategories, Data: []uint32{}}

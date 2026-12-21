@@ -534,6 +534,16 @@ export interface LspNavigateResponse {
   excludedTestCount?: number;
   truncated?: boolean;
   installHint?: string;
+  /** 点击位置的 gopls hover（签名 + 文档注释，markdown 或纯文本）；后端 omitempty，可缺省。 */
+  hover?: { contents: string };
+}
+
+/** GET /api/v1/tasks/{id}/lsp/status：idle=未启动过（非错误）；warming=冷启动在途；
+ *  ready=可用；unavailable=未安装/熔断/崩溃（detail/installHint 可缺省）。 */
+export interface LspStatusResponse {
+  status: 'idle' | 'warming' | 'ready' | 'unavailable';
+  detail?: string;
+  installHint?: string;
 }
 
 /** GET /api/v1/tasks/{id}/lsp/semantic-tokens?path=<p>（后端冻结形状，非 ok 时其余字段可省略）。 */

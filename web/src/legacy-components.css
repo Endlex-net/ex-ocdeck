@@ -1693,6 +1693,16 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
   text-decoration: underline dotted;
 }
 
+/* diff 区定位容器：状态灯 absolute 锚定于此，不随 .git-diff 内容滚动 */
+.git-diff-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .git-diff .empty {
   flex: 1;
   display: flex;
@@ -2496,6 +2506,10 @@ html[data-theme="dark"] .tok-variableName.tok-definition {
     overflow-y: auto;
   }
 
+  .workbench .git-diff-wrap {
+    flex: none;
+  }
+
   .workbench .git-diff {
     flex: none;
     overflow: visible;
@@ -2827,6 +2841,84 @@ html[data-theme="dark"] .tok-variableName.tok-definition {
 }
 .nav-external-path {
   word-break: break-all;
+}
+/* 库外卡片的 hover 信息：签名等宽单行可横滚；正文限高滚动，保持面板密度 */
+.nav-external-hover {
+  margin-top: 8px;
+}
+.nav-external-sig {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface, var(--bg));
+  font-size: 12px;
+  white-space: pre;
+  overflow-x: auto;
+}
+.nav-external-doc {
+  margin-top: 6px;
+  max-height: 40vh;
+  overflow-y: auto;
+  font-size: 12px;
+  color: var(--fg);
+}
+.nav-external-doc p {
+  margin: 0 0 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 语义索引状态灯：diff 区右下角，低对比不抢内容；z-index 低于批注胶囊（25）与 diff 头部/工具栏（35） */
+.lsp-status {
+  position: absolute;
+  right: 20px;
+  bottom: 10px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface, var(--bg));
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+.lsp-status-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.lsp-status-idle {
+  opacity: 0.5;
+}
+.lsp-status-ready .lsp-status-dot {
+  background: var(--success);
+}
+.lsp-status-warming .lsp-status-dot {
+  background: var(--warn);
+  animation: lsp-status-breathe 1.2s ease-in-out infinite;
+}
+.lsp-status-unavailable .lsp-status-dot {
+  background: var(--danger);
+}
+@keyframes lsp-status-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lsp-status-warming .lsp-status-dot {
+    animation: none;
+  }
 }
 .nav-hint {
   position: fixed;

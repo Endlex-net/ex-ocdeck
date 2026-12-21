@@ -41,6 +41,7 @@ type Location struct {
 }
 
 // NavigateResult 在 Kind=definition 时 Target 为定义位置（无定义时为 nil）；Kind=references 时 Target 为声明自身，References 为用法。
+// HoverText 为点击位置的 hover 正文原文（markdown/plaintext），失败或无内容时为空串。
 type NavigateResult struct {
 	Status            Status
 	Kind              string
@@ -49,6 +50,7 @@ type NavigateResult struct {
 	ExcludedTestCount int
 	Truncated         bool
 	InstallHint       string
+	HoverText         string
 }
 
 // wireLocation 是 gopls Location 线上结构。
@@ -75,35 +77,12 @@ func (s *Service) Navigate(ctx context.Context, taskID, root, rel string, line, 
 	var canon string
 	status, hint := s.withDoc(ctx, taskID, root, rel, navigateBudget, func(ctx context.Context, sess *session, doc *openDoc) error {
 		canon = sess.key.root
-		defs, err := requestLocations(ctx, sess, "textDocument/definition", positionParams(doc.uri, line, character))
+		var err error
+		res, err = navigateTargets(ctx, sess, doc, line, character, keepTests)
 		if err != nil {
 			return err
 		}
-		res.Kind = KindDefinition
-		if len(defs) == 0 {
-			return nil
-		}
-		defPath, err := absPath(defs[0].URI)
-		if err != nil {
-			return err
-		}
-		target := locate(sess.key.root, defPath, defs[0].Range.Start)
-		res.Target = &target
-		if defPath != doc.path || !contains(defs[0].Range, line, character) {
-			return nil
-		}
-		params := positionParams(doc.uri, line, character)
-		params["context"] = map[string]bool{"includeDeclaration": false}
-		refs, err := requestLocations(ctx, sess, "textDocument/references", params)
-		if err != nil {
-			return err
-		}
-		locs, err := toLocations(sess.key.root, refs)
-		if err != nil {
-			return err
-		}
-		res.Kind = KindReferences
-		res.References, res.ExcludedTestCount, res.Truncated = selectReferences(locs, keepTests)
+		res.HoverText = requestHoverText(ctx, sess, doc.uri, line, character)
 		return nil
 	})
 	if status != StatusOK {
@@ -119,6 +98,55 @@ func (s *Service) Navigate(ctx context.Context, taskID, root, rel string, line, 
 	}
 	fillPreviews(locs, func(p string) []string { return readSourceLines(canon, p) })
 	return res
+}
+
+// navigateTargets 判定点击位置：落在声明上返回用法（不含声明），否则返回定义目标。
+func navigateTargets(ctx context.Context, sess *session, doc *openDoc, line, character int, keepTests bool) (NavigateResult, error) {
+	var res NavigateResult
+	defs, err := requestLocations(ctx, sess, "textDocument/definition", positionParams(doc.uri, line, character))
+	if err != nil {
+		return res, err
+	}
+	res.Kind = KindDefinition
+	if len(defs) == 0 {
+		return res, nil
+	}
+	defPath, err := absPath(defs[0].URI)
+	if err != nil {
+		return res, err
+	}
+	target := locate(sess.key.root, defPath, defs[0].Range.Start)
+	res.Target = &target
+	if defPath != doc.path || !contains(defs[0].Range, line, character) {
+		return res, nil
+	}
+	params := positionParams(doc.uri, line, character)
+	params["context"] = map[string]bool{"includeDeclaration": false}
+	refs, err := requestLocations(ctx, sess, "textDocument/references", params)
+	if err != nil {
+		return res, err
+	}
+	locs, err := toLocations(sess.key.root, refs)
+	if err != nil {
+		return res, err
+	}
+	res.Kind = KindReferences
+	res.References, res.ExcludedTestCount, res.Truncated = selectReferences(locs, keepTests)
+	return res, nil
+}
+
+// requestHoverText 取点击位置的 hover 正文（MarkupContent.value 原文）。hover 只是跳转的附加信息：
+// 失败、超时或无内容均返回空串，不影响 navigate 主结果。
+func requestHoverText(ctx context.Context, sess *session, uri string, line, character int) string {
+	var hov struct {
+		Contents struct {
+			Value string `json:"value"`
+		} `json:"contents"`
+	}
+	if err := sess.client.call(ctx, "textDocument/hover", positionParams(uri, line, character), &hov); err != nil {
+		return ""
+	}
+	return hov.Contents.Value
 }
 
 // requestLocations 发送 definition/references 请求，结果按 Location | Location[] | null 解码。

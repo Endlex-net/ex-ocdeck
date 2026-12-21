@@ -41,6 +41,14 @@ func (p *prober) locate(ctx context.Context, spec serverSpec) (path string, ok b
 	return path, path != ""
 }
 
+// missing 只读最近一次探测结果：负缓存存在即视为未安装，不做探测也不随 TTL 过期（下次启动时再刷新）。
+func (p *prober) missing(spec serverSpec) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	r, ok := p.binary2Result[spec.Binary]
+	return ok && r.path == ""
+}
+
 func findBinary(ctx context.Context, name string) string {
 	hostPath, _ := hostenv.Lookup("PATH")
 	if p := lookIn(filepath.SplitList(hostPath), name); p != "" {

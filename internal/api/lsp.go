@@ -14,6 +14,8 @@ type lspBackend interface {
 	SemanticTokens(ctx context.Context, taskID, root, rel string) lsp.TokensResult
 	Hover(ctx context.Context, taskID, root, rel string, line, character int) lsp.HoverResult
 	Navigate(ctx context.Context, taskID, root, rel string, line, character int, includeTests bool) lsp.NavigateResult
+	// ServerStatus 只读查询 worktree 的 gopls 状态（GET /api/v1/tasks/{id}/lsp/status），不启动进程。
+	ServerStatus(root string) lsp.ServerStatusResult
 	// ProcessSnapshot 供系统进程监控只读采集 gopls 进程（GET /api/v1/system/processes）。
 	ProcessSnapshot() []lsp.ProcessInfo
 }
@@ -33,15 +35,28 @@ type lspHoverDTO struct {
 	InstallHint string          `json:"installHint,omitempty"`
 }
 
-// lspNavigateDTO 的 target 无定义时为 null；references 始终为数组。
+// lspNavigateDTO 的 target 无定义时为 null；references 始终为数组；hover 无内容时缺省。
 type lspNavigateDTO struct {
-	Status            string           `json:"status"`
-	Kind              string           `json:"kind,omitempty"`
-	Target            *lspLocationDTO  `json:"target"`
-	References        []lspLocationDTO `json:"references"`
-	ExcludedTestCount int              `json:"excludedTestCount"`
-	Truncated         bool             `json:"truncated"`
-	InstallHint       string           `json:"installHint,omitempty"`
+	Status            string               `json:"status"`
+	Kind              string               `json:"kind,omitempty"`
+	Target            *lspLocationDTO      `json:"target"`
+	References        []lspLocationDTO     `json:"references"`
+	ExcludedTestCount int                  `json:"excludedTestCount"`
+	Truncated         bool                 `json:"truncated"`
+	InstallHint       string               `json:"installHint,omitempty"`
+	Hover             *lspNavigateHoverDTO `json:"hover,omitempty"`
+}
+
+// lspNavigateHoverDTO 的 contents 为点击位置的 hover 正文原文（markdown 或 plaintext）。
+type lspNavigateHoverDTO struct {
+	Contents string `json:"contents"`
+}
+
+// lspServerStatusDTO 的 status 取 idle|warming|ready|unavailable；installHint 仅 gopls 未安装时给出。
+type lspServerStatusDTO struct {
+	Status      string `json:"status"`
+	Detail      string `json:"detail,omitempty"`
+	InstallHint string `json:"installHint,omitempty"`
 }
 
 // lspLocationDTO 的 preview 为该行文本（后端已 trim 并截断至 120 字符），库外或读取失败为空串。
@@ -67,6 +82,26 @@ func (s *Server) registerLSPRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/tasks/{id}/lsp/semantic-tokens", s.handleLSPSemanticTokens)
 	mux.HandleFunc("GET /api/v1/tasks/{id}/lsp/hover", s.handleLSPHover)
 	mux.HandleFunc("GET /api/v1/tasks/{id}/lsp/navigate", s.handleLSPNavigate)
+	mux.HandleFunc("GET /api/v1/tasks/{id}/lsp/status", s.handleLSPStatus)
+}
+
+// handleLSPStatus 查询任务 worktree 的 gopls 状态。纯只读：不加任务锁、不启动进程，失败一律 200 unavailable。
+func (s *Server) handleLSPStatus(w http.ResponseWriter, r *http.Request) {
+	if s.lsp == nil {
+		writeJSONBody(w, http.StatusOK, lspServerStatusDTO{Status: string(lsp.ServerUnavailable), Detail: "LSP 服务未启用"})
+		return
+	}
+	task, err := s.tasks.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeJSONBody(w, http.StatusOK, lspServerStatusDTO{Status: string(lsp.ServerUnavailable), Detail: "任务不可用"})
+		return
+	}
+	res := s.lsp.ServerStatus(task.WorktreePath)
+	writeJSONBody(w, http.StatusOK, lspServerStatusDTO{
+		Status:      string(res.State),
+		Detail:      res.Detail,
+		InstallHint: res.InstallHint,
+	})
 }
 
 func (s *Server) handleLSPSemanticTokens(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +171,9 @@ func lspNavigateToDTO(res lsp.NavigateResult) lspNavigateDTO {
 		ExcludedTestCount: res.ExcludedTestCount,
 		Truncated:         res.Truncated,
 		InstallHint:       res.InstallHint,
+	}
+	if res.HoverText != "" {
+		out.Hover = &lspNavigateHoverDTO{Contents: res.HoverText}
 	}
 	if res.Target != nil {
 		t := toLSPLocationDTO(*res.Target)

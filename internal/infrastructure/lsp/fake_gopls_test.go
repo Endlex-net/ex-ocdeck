@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 //	               delay（initialize 延迟 1.5s 应答）| stall（initialize 后不再读取 stdin）|
 //	               reverse（semtok 前先发 window/workDoneProgress/create 并等待应答）|
 //	               decl（definition 回显点击位置，references 异步延迟应答）| use（definition 返回同文件 (0,5)）|
-//	               ext（definition 返回库外 fmt 路径）。
+//	               ext（definition 返回库外 fmt 路径）| hovererr（definition 同 use，hover 返回 JSON-RPC error）。
 //	LSP_FAKE_STARTS: 设置时每次启动追加 "start" 与 "pid N" 两行，用于计数拉起次数与探测存活。
 func runFakeGopls() {
 	in := bufio.NewReader(os.Stdin)
@@ -78,7 +78,11 @@ func runFakeGopls() {
 			// 依次：funcDecl(0,0) / param(0,5) / keyword(1,0 丢弃) / builtinType(1,4)
 			fakeReply(m.ID, map[string]any{"data": []uint32{0, 0, 4, 5, 1, 0, 5, 2, 2, 0, 1, 0, 3, 7, 0, 0, 4, 1, 1, 4}})
 		case "textDocument/hover":
-			fakeReply(m.ID, map[string]any{"contents": map[string]string{"kind": "markdown", "value": "fake"}})
+			if mode == "hovererr" {
+				fakeWrite(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "boom"}})
+			} else {
+				fakeReply(m.ID, map[string]any{"contents": map[string]string{"kind": "markdown", "value": "fake"}})
+			}
 		case "textDocument/definition":
 			fakeReply(m.ID, fakeDefinition(mode, m.Params))
 		case "textDocument/references":
@@ -122,7 +126,7 @@ func fakeDefinition(mode string, raw json.RawMessage) any {
 	switch mode {
 	case "decl":
 		return []wireLocation{fakeLoc(uri, p.Position, p.Position)}
-	case "use":
+	case "use", "hovererr":
 		return []wireLocation{fakeLoc(uri, wirePos{Line: 0, Character: 5}, wirePos{Line: 0, Character: 9})}
 	case "ext":
 		return []wireLocation{fakeLoc("file:///usr/local/go/src/fmt/print.go", wirePos{Line: 10, Character: 5}, wirePos{Line: 10, Character: 12})}

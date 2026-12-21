@@ -16,6 +16,7 @@ import { mount, stubMatchMedia } from './cm-test-env';
 // review-centric 重构前端：双视图、单 diff 状态机、收尾条/human-ops/撤销/阅读现场（契约 §8）。
 vi.mock('../api', () => ({
   api: {
+    lspStatus: vi.fn(async () => ({ status: 'idle' })),
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
     gitFiles: vi.fn(),

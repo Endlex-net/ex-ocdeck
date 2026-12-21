@@ -9,6 +9,7 @@ import { mount, stubMatchMedia } from './cm-test-env';
 // 头部文件路径点击复制：变更 diff 头部与浏览 ReadOnlyFileView 头部共用 CopyablePath。
 vi.mock('../api', () => ({
   api: {
+    lspStatus: vi.fn(async () => ({ status: 'idle' })),
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
     gitFiles: vi.fn(),

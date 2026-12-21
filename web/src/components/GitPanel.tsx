@@ -19,6 +19,7 @@ import type { SymbolPosition } from './editor/symbol-nav';
 import type { ReadOnlyLocate } from './editor/ReadOnlyFileView';
 import { NavUsagesPopup } from './nav/NavUsagesPopup';
 import { NavExternalCard } from './nav/NavExternalCard';
+import { LspStatusBadge } from './nav/LspStatusBadge';
 import { openExternalUri, resolveExternalOpenUri } from './nav/nav-external';
 import {
   originFrame,
@@ -282,8 +283,10 @@ export function GitPanel({
   const navLocSeqRef = useRef(0);
   const [browseLocate, setBrowseLocate] = useState<(ReadOnlyLocate & { path: string }) | null>(null);
   const [navPopup, setNavPopup] = useState<NavPopupState | null>(null);
-  const [navExternal, setNavExternal] = useState<{ path: string; line: number } | null>(null);
+  const [navExternal, setNavExternal] = useState<{ path: string; line: number; hover?: string } | null>(null);
   const [navHint, setNavHint] = useState('');
+  // navigate 请求每完成一次递增，驱动 LSP 状态灯立即补拉（不等 5s 轮询）
+  const [lspRefreshSeq, setLspRefreshSeq] = useState(0);
   // 工具栏 / 文件行 / 目录的溢出菜单与弹窗
   const [toolMenu, setToolMenu] = useState(false);
   const [fileMenu, setFileMenu] = useState<string | null>(null);
@@ -839,9 +842,9 @@ export function GitPanel({
   };
 
   /** 跳转到目标：库内入栈来源帧后浏览定位；库外仅弹卡片（不入栈）。 */
-  const navigateTo = (frame: NavFrame, target: LspNavLocation) => {
+  const navigateTo = (frame: NavFrame, target: LspNavLocation, hover?: string) => {
     if (target.external) {
-      if (target.externalPath) setNavExternal({ path: target.externalPath, line: target.line });
+      if (target.externalPath) setNavExternal({ path: target.externalPath, line: target.line, hover });
       return;
     }
     navStackRef.current = pushNavFrame(navStackRef.current, frame);
@@ -864,16 +867,18 @@ export function GitPanel({
     } catch {
       // 请求失败静默：符号跳转是增强能力，不打断阅读
       return;
+    } finally {
+      setLspRefreshSeq((n) => n + 1);
     }
     if (!isCurrent(gen) || seq !== navSeqRef.current) return;
     // unavailable / unsupported / target=null：静默不动作（fail-open）
     if (r.status === 'warming') {
-      setNavHint('语义索引准备中');
+      setNavHint('LSP 启动中，稍后重试');
       return;
     }
     if (r.status !== 'ok') return;
     if (r.kind === 'definition' && r.target) {
-      navigateTo(frame, r.target);
+      navigateTo(frame, r.target, r.hover?.contents);
       return;
     }
     if (r.kind === 'references') {
@@ -909,7 +914,7 @@ export function GitPanel({
       if (!isCurrent(gen) || seq !== navSeqRef.current) return;
       if (r.status !== 'ok') {
         setNavPopup(null);
-        if (r.status === 'warming') setNavHint('语义索引准备中');
+        if (r.status === 'warming') setNavHint('LSP 启动中，稍后重试');
         return;
       }
       const refs = r.references ?? [];
@@ -929,6 +934,8 @@ export function GitPanel({
       if (!isCurrent(gen) || seq !== navSeqRef.current) return;
       setNavPopup(null);
       setNavHint(err instanceof ApiError ? err.message : '用法加载失败');
+    } finally {
+      setLspRefreshSeq((n) => n + 1);
     }
   };
 
@@ -1814,6 +1821,7 @@ export function GitPanel({
         <NavExternalCard
           externalPath={navExternal.path}
           canOpen={resolveExternalOpenUri(navExternal.path, navExternal.line + 1) !== null}
+          hoverContents={navExternal.hover}
           onOpen={() => {
             const uri = resolveExternalOpenUri(navExternal.path, navExternal.line + 1);
             if (uri) openExternalUri(uri);
@@ -1823,64 +1831,68 @@ export function GitPanel({
       )}
       {navHint && <div className="header-meta nav-hint">{navHint}</div>}
 
-      <div className="git-diff">
-        {/* 单一 diff 块恒挂载（hidden 切换可见性）——编辑会话/CM 实例跨浏览模式保活 */}
-        {selFile && (
-          <div hidden={sideMode === 'browse'}>
-            <div className="git-diff-header mono" ref={diffHeadRef}>
-              <CopyablePath path={selFile} />
-              {!diffLoading && !diffError && diff && renderReviewAction(selFile, diff)}
+      <div className="git-diff-wrap">
+        <div className="git-diff">
+          {/* 单一 diff 块恒挂载（hidden 切换可见性）——编辑会话/CM 实例跨浏览模式保活 */}
+          {selFile && (
+            <div hidden={sideMode === 'browse'}>
+              <div className="git-diff-header mono" ref={diffHeadRef}>
+                <CopyablePath path={selFile} />
+                {!diffLoading && !diffError && diff && renderReviewAction(selFile, diff)}
+              </div>
+              {diffLoading && (
+                <div className="empty">
+                  <span className="spinner spinner-inline" aria-hidden />
+                  加载 diff…
+                </div>
+              )}
+              {diffError && <pre className="git-error mono">{diffError}</pre>}
+              {pendingDiff && (
+                <div className="alert-bar alert-notice">
+                  <span>文件已变更</span>
+                  <button type="button" className="btn btn-small" onClick={applyPendingDiff}>
+                    点击刷新
+                  </button>
+                </div>
+              )}
+              {!diffLoading && !diffError && diff && (
+                <Suspense fallback={<div className="empty">加载 diff 视图…</div>}>
+                  <DiffViewerLazy
+                    // 视图+路径作为 key：切换目标即重建（编辑会话/批注手势随目标隔离）
+                    key={`${view}|${selFile}`}
+                    diff={diff}
+                    path={selFile}
+                    annotations={annotations}
+                    agentBusy={agentBusy}
+                    onCreateAnnotation={createAnnotation}
+                    onLocateAnnotations={locateAnnotations}
+                    onRegisterLeaveGuard={(fn) => {
+                      leaveGuard.current = fn;
+                    }}
+                    onRefreshDiff={refreshDiff}
+                    editIO={editIO}
+                    semanticTokens={semanticFetcher}
+                    onNavigateSymbol={(at) => {
+                      const p = selFileRef.current;
+                      if (p) void requestSymbolNav('changes', p, at);
+                    }}
+                    editModePreferred={editModePreferred}
+                    onEditModeChange={setEditModePreferred}
+                    modeOverride={modeOverride}
+                    onModeChange={setModeOverride}
+                    wrapOverride={wrapOverride}
+                    onWrapChange={setWrapOverride}
+                  />
+                </Suspense>
+              )}
             </div>
-            {diffLoading && (
-              <div className="empty">
-                <span className="spinner spinner-inline" aria-hidden />
-                加载 diff…
-              </div>
-            )}
-            {diffError && <pre className="git-error mono">{diffError}</pre>}
-            {pendingDiff && (
-              <div className="alert-bar alert-notice">
-                <span>文件已变更</span>
-                <button type="button" className="btn btn-small" onClick={applyPendingDiff}>
-                  点击刷新
-                </button>
-              </div>
-            )}
-            {!diffLoading && !diffError && diff && (
-              <Suspense fallback={<div className="empty">加载 diff 视图…</div>}>
-                <DiffViewerLazy
-                  // 视图+路径作为 key：切换目标即重建（编辑会话/批注手势随目标隔离）
-                  key={`${view}|${selFile}`}
-                  diff={diff}
-                  path={selFile}
-                  annotations={annotations}
-                  agentBusy={agentBusy}
-                  onCreateAnnotation={createAnnotation}
-                  onLocateAnnotations={locateAnnotations}
-                  onRegisterLeaveGuard={(fn) => {
-                    leaveGuard.current = fn;
-                  }}
-                  onRefreshDiff={refreshDiff}
-                  editIO={editIO}
-                  semanticTokens={semanticFetcher}
-                  onNavigateSymbol={(at) => {
-                    const p = selFileRef.current;
-                    if (p) void requestSymbolNav('changes', p, at);
-                  }}
-                  editModePreferred={editModePreferred}
-                  onEditModeChange={setEditModePreferred}
-                  modeOverride={modeOverride}
-                  onModeChange={setModeOverride}
-                  wrapOverride={wrapOverride}
-                  onWrapChange={setWrapOverride}
-                />
-              </Suspense>
-            )}
-          </div>
-        )}
-        {/* §3.4：浏览模式只读文件与变更块互斥可见 */}
-        {sideMode === 'browse' && renderBrowseFile()}
-        {sideMode === 'changes' && !selFile && <div className="empty">点击左侧文件查看 diff。</div>}
+          )}
+          {/* §3.4：浏览模式只读文件与变更块互斥可见 */}
+          {sideMode === 'browse' && renderBrowseFile()}
+          {sideMode === 'changes' && !selFile && <div className="empty">点击左侧文件查看 diff。</div>}
+        </div>
+        {/* 状态灯锚定 diff 区右下角（.git-diff-wrap 定位），不随 .git-diff 内容滚动 */}
+        <LspStatusBadge key={taskID} taskID={taskID} active={active} refreshSeq={lspRefreshSeq} />
       </div>
     </div>
   );

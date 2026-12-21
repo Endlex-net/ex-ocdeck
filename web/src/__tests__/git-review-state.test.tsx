@@ -10,6 +10,7 @@ import { mount, stubMatchMedia } from './cm-test-env';
 // 目录级联确认、agentBusy 边沿刷新。
 vi.mock('../api', () => ({
   api: {
+    lspStatus: vi.fn(async () => ({ status: 'idle' })),
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
     gitPush: vi.fn(),

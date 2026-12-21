@@ -181,6 +181,34 @@ func TestNavigateReferencesDoNotBlockSemanticTokens(t *testing.T) {
 	}
 }
 
+// hover 随 navigate 返回：库内与库外目标都填充点击位置的 hover 正文。
+func TestNavigateHoverFilledForInternalAndExternalTargets(t *testing.T) {
+	for _, mode := range []string{"use", "ext"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFakeFixture(t, mode)
+			res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 2, 10, false)
+			if res.Status != StatusOK || res.Target == nil {
+				t.Fatalf("result = %+v, want ok definition", res)
+			}
+			if res.HoverText != "fake" {
+				t.Fatalf("hover = %q, want fake", res.HoverText)
+			}
+		})
+	}
+}
+
+// hover 失败只让 hover 缺省，不把已成功的 navigate 变成错误。
+func TestNavigateHoverFailureKeepsResult(t *testing.T) {
+	f := newFakeFixture(t, "hovererr")
+	res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 2, 10, false)
+	if res.Status != StatusOK || res.Target == nil || res.Target.Path != "a.go" {
+		t.Fatalf("result = %+v, want ok definition despite hover error", res)
+	}
+	if res.HoverText != "" {
+		t.Fatalf("hover = %q, want empty on hover error", res.HoverText)
+	}
+}
+
 const navRealLib = `package m
 
 func Helper() int { return 1 }
@@ -263,6 +291,10 @@ func TestNavigateRealGopls(t *testing.T) {
 	}
 	if !ext.Target.External || ext.Target.Path != "" || ext.Target.Preview != "" || !filepath.IsAbs(ext.Target.ExternalPath) || !strings.Contains(ext.Target.ExternalPath, "fmt") {
 		t.Fatalf("stdlib target = %+v, want external absolute path under fmt", *ext.Target)
+	}
+	// 库外 hover 需含签名与文档：真实 gopls 签名带包名限定（func fmt.Println(...)），文档段落紧随其后。
+	if !strings.Contains(ext.HoverText, "func fmt.Println(") || !strings.Contains(ext.HoverText, "Println formats") {
+		t.Fatalf("stdlib hover = %q, want signature func fmt.Println( and doc text", ext.HoverText)
 	}
 }
 

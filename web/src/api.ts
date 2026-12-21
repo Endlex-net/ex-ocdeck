@@ -11,6 +11,7 @@ import type {
   FileEditWriteInput,
   FileEditWriteResult,
   LspNavigateResponse,
+  LspStatusResponse,
   LspSemanticTokensResponse,
   GitDiffResult,
   GitDiscardResult,
@@ -434,6 +435,9 @@ export const api = {
       { path },
       signal,
     ),
+  /** LSP 状态灯（轮询，调用方须静默降级失败）。 */
+  lspStatus: (taskID: string, signal?: AbortSignal) =>
+    request<LspStatusResponse>('GET', `/tasks/${taskID}/lsp/status`, undefined, undefined, signal),
 
   /** 符号跳转（review 导航）：line/character 为 0-based UTF-16；includeTests 切换即重新请求（服务端过滤，不可前端重滤）。 */
   lspNavigate: (
