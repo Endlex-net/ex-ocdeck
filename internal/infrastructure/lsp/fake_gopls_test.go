@@ -9,9 +9,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+// fakeRefsDelay 让 decl 模式的 references 异步延迟应答，模拟跨包查询耗时。
+const fakeRefsDelay = 1500 * time.Millisecond
 
 // TestMain 让测试二进制以 gopls 名字（symlink）被拉起时充当受控 fake LSP 服务。
 func TestMain(m *testing.M) {
@@ -26,7 +30,9 @@ func TestMain(m *testing.M) {
 //
 //	LSP_FAKE_MODE: ""（正常）| crash（initialize 即退出）| slow（initialize 永不应答）|
 //	               delay（initialize 延迟 1.5s 应答）| stall（initialize 后不再读取 stdin）|
-//	               reverse（semtok 前先发 window/workDoneProgress/create 并等待应答）。
+//	               reverse（semtok 前先发 window/workDoneProgress/create 并等待应答）|
+//	               decl（definition 回显点击位置，references 异步延迟应答）| use（definition 返回同文件 (0,5)）|
+//	               ext（definition 返回库外 fmt 路径）。
 //	LSP_FAKE_STARTS: 设置时每次启动追加 "start" 与 "pid N" 两行，用于计数拉起次数与探测存活。
 func runFakeGopls() {
 	in := bufio.NewReader(os.Stdin)
@@ -73,6 +79,15 @@ func runFakeGopls() {
 			fakeReply(m.ID, map[string]any{"data": []uint32{0, 0, 4, 5, 1, 0, 5, 2, 2, 0, 1, 0, 3, 7, 0, 0, 4, 1, 1, 4}})
 		case "textDocument/hover":
 			fakeReply(m.ID, map[string]any{"contents": map[string]string{"kind": "markdown", "value": "fake"}})
+		case "textDocument/definition":
+			fakeReply(m.ID, fakeDefinition(mode, m.Params))
+		case "textDocument/references":
+			// 异步应答：读循环不被阻塞，便于验证跳转在途时其他请求可并发。
+			id, params := m.ID, m.Params
+			go func() {
+				time.Sleep(fakeRefsDelay)
+				fakeReply(id, fakeReferences(params))
+			}()
 		case "shutdown":
 			fakeReply(m.ID, nil)
 		case "exit":
@@ -84,6 +99,51 @@ func runFakeGopls() {
 type fakeMsg struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
+}
+
+// fakeParams 解析 definition/references 请求的文档与位置。
+type fakeParams struct {
+	TextDocument struct {
+		URI string `json:"uri"`
+	} `json:"textDocument"`
+	Position wirePos `json:"position"`
+}
+
+func fakeLoc(uri string, start, end wirePos) wireLocation {
+	return wireLocation{URI: uri, Range: wireRange{Start: start, End: end}}
+}
+
+// fakeDefinition: decl 回显点击位置（点击即声明）；use 返回同文件 (0,5)；ext 返回库外 fmt.Println 定义。
+func fakeDefinition(mode string, raw json.RawMessage) any {
+	var p fakeParams
+	_ = json.Unmarshal(raw, &p)
+	uri := p.TextDocument.URI
+	switch mode {
+	case "decl":
+		return []wireLocation{fakeLoc(uri, p.Position, p.Position)}
+	case "use":
+		return []wireLocation{fakeLoc(uri, wirePos{Line: 0, Character: 5}, wirePos{Line: 0, Character: 9})}
+	case "ext":
+		return []wireLocation{fakeLoc("file:///usr/local/go/src/fmt/print.go", wirePos{Line: 10, Character: 5}, wirePos{Line: 10, Character: 12})}
+	}
+	return nil
+}
+
+// fakeReferences 在 decl 模式下返回：源文件 198 处、同包 _test.go 5 处、库外 1 处，用于验证测试过滤先于截断。
+func fakeReferences(raw json.RawMessage) any {
+	var p fakeParams
+	_ = json.Unmarshal(raw, &p)
+	src := p.TextDocument.URI
+	testURI := strings.TrimSuffix(src, ".go") + "_test.go"
+	locs := []wireLocation{fakeLoc("file:///usr/local/go/src/fmt/print.go", wirePos{Line: 3, Character: 1}, wirePos{Line: 3, Character: 4})}
+	for i := range 198 {
+		locs = append(locs, fakeLoc(src, wirePos{Line: i + 1, Character: 2}, wirePos{Line: i + 1, Character: 5}))
+	}
+	for i := range 5 {
+		locs = append(locs, fakeLoc(testURI, wirePos{Line: i + 1, Character: 2}, wirePos{Line: i + 1, Character: 5}))
+	}
+	return locs
 }
 
 func fakeRead(r *bufio.Reader) (fakeMsg, error) {
@@ -127,7 +187,12 @@ func fakeReply(id json.RawMessage, result any) {
 	fakeWrite(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
 }
 
+// fakeOutMu 串行化 stdout 写入：异步应答与读循环中的应答可能并发写出。
+var fakeOutMu sync.Mutex
+
 func fakeWrite(v any) {
 	body, _ := json.Marshal(v)
+	fakeOutMu.Lock()
+	defer fakeOutMu.Unlock()
 	fmt.Fprintf(os.Stdout, "Content-Length: %d\r\n\r\n%s", len(body), body)
 }

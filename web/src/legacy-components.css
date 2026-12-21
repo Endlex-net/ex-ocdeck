@@ -2740,6 +2740,105 @@ html[data-theme="dark"] .tok-variableName.tok-definition {
   outline: 1px dashed color-mix(in oklch, var(--accent) 45%, var(--border));
 }
 
+/* Cmd+Click 符号导航：悬停命中符号下划线 + pointer（仅 metaKey 态，见 symbol-nav.ts） */
+.cm-symNavLink {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  cursor: pointer;
+}
+.cm-symNavActive .cm-content {
+  cursor: pointer;
+}
+
+/* 定位行短暂高亮（ReadOnlyFileView 落点，约 1.5s 后移除） */
+.cm-navFlashLine {
+  background: var(--accent-soft);
+  transition: background-color 0.3s ease-out;
+}
+
+/* 符号导航弹窗（用法列表 / 仓库外卡片） */
+.nav-usages {
+  width: min(640px, 92vw);
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+}
+.nav-usages-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nav-usages .modal-body {
+  overflow: auto;
+}
+.nav-usages-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nav-usages-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 4px 6px;
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-usages-item:hover {
+  background: var(--accent-soft);
+}
+.nav-usages-preview {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-usages-loc,
+.nav-usages-preview {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-usages-preview {
+  margin-top: 1px;
+  padding-left: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.nav-usages-external .nav-usages-loc {
+  color: var(--muted);
+}
+.nav-usages-tag {
+  margin-left: 6px;
+  padding: 0 4px;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+}
+.nav-external-path {
+  word-break: break-all;
+}
+.nav-hint {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--surface, var(--bg));
+  border: 1px solid var(--border);
+}
+
 /* 内联批注区（批注 6，参考 GitLab 变更评论）：最后选中行下方切开的内嵌卡片。
    嵌在 CM block widget 里随编辑器滚动——低存在感边框、无浮层阴影、不遮挡其他行 */
 .ann-inline-host {

@@ -92,7 +92,11 @@ func (p *pool) acquire(ctx context.Context, spec serverSpec, root string) (sess 
 	call, ok := p.starts[key]
 	if !ok {
 		if p.procs >= maxActive {
-			p.evictLRULocked(ctx)
+			// 已摘除但未退出的进程仍占额度，退出后即释放；此时不再淘汰健康会话，避免并发请求连环误杀。
+			// exiting = procs - 运行中会话 - 启动中会话，恒等于已摘除未 reap 的进程数。
+			if p.procs == len(p.sessions)+len(p.starts) {
+				p.evictLRULocked(ctx)
+			}
 			p.mu.Unlock()
 			return nil, false, errCapacity
 		}

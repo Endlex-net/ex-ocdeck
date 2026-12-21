@@ -10,6 +10,7 @@ import type {
   FileEditRead,
   FileEditWriteInput,
   FileEditWriteResult,
+  LspNavigateResponse,
   LspSemanticTokensResponse,
   GitDiffResult,
   GitDiscardResult,
@@ -431,6 +432,28 @@ export const api = {
       `/tasks/${taskID}/lsp/semantic-tokens`,
       undefined,
       { path },
+      signal,
+    ),
+
+  /** 符号跳转（review 导航）：line/character 为 0-based UTF-16；includeTests 切换即重新请求（服务端过滤，不可前端重滤）。 */
+  lspNavigate: (
+    taskID: string,
+    path: string,
+    line: number,
+    character: number,
+    includeTests: boolean,
+    signal?: AbortSignal,
+  ) =>
+    request<LspNavigateResponse>(
+      'GET',
+      `/tasks/${taskID}/lsp/navigate`,
+      undefined,
+      {
+        path,
+        line: String(line),
+        character: String(character),
+        includeTests: includeTests ? '1' : '0',
+      },
       signal,
     ),
 

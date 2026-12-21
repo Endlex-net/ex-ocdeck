@@ -8,11 +8,24 @@ import type {
   GitFileEntry,
   GitStatus,
   HumanOp,
+  LspNavigateResponse,
+  LspNavLocation,
   ReviewScope,
   SubmissionStatus,
   SubmitCapability,
 } from '../types';
 import type { DiffViewMode } from './diff/DiffViewer';
+import type { SymbolPosition } from './editor/symbol-nav';
+import type { ReadOnlyLocate } from './editor/ReadOnlyFileView';
+import { NavUsagesPopup } from './nav/NavUsagesPopup';
+import { NavExternalCard } from './nav/NavExternalCard';
+import { openExternalUri, resolveExternalOpenUri } from './nav/nav-external';
+import {
+  originFrame,
+  popNavFrame,
+  pushNavFrame,
+  type NavFrame,
+} from './nav/nav-stack';
 import { BranchIcon, SidebarCollapseIcon, SidebarExpandIcon } from '../icons';
 import { FileTypeIcon, FolderTreeIcon } from '../file-icons';
 import { ResizeHandle, usePersistedSize } from './resize';
@@ -76,6 +89,21 @@ type BrowseFile =
   | { path: string; state: 'loading' }
   | { path: string; state: 'ready'; content: string }
   | { path: string; state: 'unavailable'; reason: string };
+
+/** 符号导航用法弹窗状态：frame 为跳转来源（选中条目时入栈），path/at 用于含测试 toggle 重新请求。 */
+type NavPopupState = {
+  frame: NavFrame;
+  path: string;
+  at: SymbolPosition;
+  references: LspNavLocation[];
+  includeTests: boolean;
+  excludedTestCount: number;
+  truncated: boolean;
+  loading: boolean;
+};
+
+/** 导航提示（语义索引准备中 / 编辑未保存已取消等）自动收起时长。 */
+const NAV_HINT_MS = 2500;
 
 type CascadePlan = { name: string; scope: ReviewScope; targets: string[]; skipped: number };
 type DiscardTarget = { path: string; committedAhead: boolean };
@@ -248,6 +276,14 @@ export function GitPanel({
   const browseLocateRef = useRef<string | null>(null);
   const [browseReveal, setBrowseReveal] = useState<string | null>(null);
   const browseActiveRef = useRef<HTMLDivElement | null>(null);
+  // ---- 符号导航（Cmd+Click）：内存栈（栈顶=最近跳转来源，切任务清空）、浏览落点、用法弹窗、库外卡片 ----
+  const navStackRef = useRef<NavFrame[]>([]);
+  const navSeqRef = useRef(0);
+  const navLocSeqRef = useRef(0);
+  const [browseLocate, setBrowseLocate] = useState<(ReadOnlyLocate & { path: string }) | null>(null);
+  const [navPopup, setNavPopup] = useState<NavPopupState | null>(null);
+  const [navExternal, setNavExternal] = useState<{ path: string; line: number } | null>(null);
+  const [navHint, setNavHint] = useState('');
   // 工具栏 / 文件行 / 目录的溢出菜单与弹窗
   const [toolMenu, setToolMenu] = useState(false);
   const [fileMenu, setFileMenu] = useState<string | null>(null);
@@ -418,6 +454,12 @@ export function GitPanel({
     setBrowseFile(null);
     browseLocateRef.current = null;
     setBrowseReveal(null);
+    navStackRef.current = [];
+    navSeqRef.current += 1;
+    setBrowseLocate(null);
+    setNavPopup(null);
+    setNavExternal(null);
+    setNavHint('');
     setSideMode('changes');
 
     const saved = readReviewUi(taskID);
@@ -734,6 +776,7 @@ export function GitPanel({
    *  editable=false 的拒绝语义降级为占位，不报错、不阻断树浏览。 */
   const openBrowseFile = async (path: string) => {
     const seq = ++browseFileSeqRef.current;
+    setBrowseLocate(null);
     setBrowseFile({ path, state: 'loading' });
     const job = browseFileChainRef.current.then(() => readBrowseFile(seq, path));
     browseFileChainRef.current = job;
@@ -780,6 +823,168 @@ export function GitPanel({
     setBrowseReveal(null);
     browseActiveRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [browseReveal, browseFile, browseCollapsed]);
+
+  // ---- 符号导航（Cmd+Click，spec：一律落点到 ReadOnlyFileView；库外目标给提示卡片） ----
+
+  /** 浏览模式打开文件并定位（变更 DiffViewer 隐藏挂载，不受影响）；at 为空时仅打开。 */
+  const showBrowseAt = (path: string, at: SymbolPosition | null) => {
+    setSideMode('browse');
+    browseLocateRef.current = null;
+    if (browseFiles === null) void loadBrowseFiles();
+    const dirs = ancestorDirKeys(path);
+    setBrowseCollapsed((prev) => new Set([...prev].filter((k) => !dirs.includes(k))));
+    void openBrowseFile(path);
+    if (at) setBrowseLocate({ path, line: at.line, character: at.character, seq: ++navLocSeqRef.current });
+    setBrowseReveal(path);
+  };
+
+  /** 跳转到目标：库内入栈来源帧后浏览定位；库外仅弹卡片（不入栈）。 */
+  const navigateTo = (frame: NavFrame, target: LspNavLocation) => {
+    if (target.external) {
+      if (target.externalPath) setNavExternal({ path: target.externalPath, line: target.line });
+      return;
+    }
+    navStackRef.current = pushNavFrame(navStackRef.current, frame);
+    showBrowseAt(target.path, { line: target.line, character: target.character });
+  };
+
+  /** 符号点击：变更模式先过编辑离开守卫（脏会话先确认）；浏览模式无编辑会话，直接请求。 */
+  const requestSymbolNav = async (mode: 'changes' | 'browse', path: string, at: SymbolPosition) => {
+    const seq = ++navSeqRef.current;
+    const gen = genRef.current;
+    const frame = originFrame(mode, path, at);
+    if (mode === 'changes' && leaveGuard.current && !(await leaveGuard.current())) {
+      setNavHint('编辑未保存，已取消跳转');
+      return;
+    }
+    if (!isCurrent(gen) || seq !== navSeqRef.current) return;
+    let r: LspNavigateResponse;
+    try {
+      r = await api.lspNavigate(taskID, path, at.line, at.character, false);
+    } catch {
+      // 请求失败静默：符号跳转是增强能力，不打断阅读
+      return;
+    }
+    if (!isCurrent(gen) || seq !== navSeqRef.current) return;
+    // unavailable / unsupported / target=null：静默不动作（fail-open）
+    if (r.status === 'warming') {
+      setNavHint('语义索引准备中');
+      return;
+    }
+    if (r.status !== 'ok') return;
+    if (r.kind === 'definition' && r.target) {
+      navigateTo(frame, r.target);
+      return;
+    }
+    if (r.kind === 'references') {
+      const refs = r.references ?? [];
+      const excluded = r.excludedTestCount ?? 0;
+      if (refs.length === 0 && excluded === 0) {
+        setNavHint('未找到用法');
+        return;
+      }
+      setNavPopup({
+        frame,
+        path,
+        at,
+        references: refs,
+        includeTests: false,
+        excludedTestCount: excluded,
+        truncated: !!r.truncated,
+        loading: false,
+      });
+    }
+  };
+
+  /** 用法弹窗「含测试」toggle：带 includeTests 重新请求（服务端过滤，前端不可重滤）。 */
+  const toggleNavTests = async () => {
+    const cur = navPopup;
+    if (!cur || cur.loading) return;
+    const seq = ++navSeqRef.current;
+    const gen = genRef.current;
+    const includeTests = !cur.includeTests;
+    setNavPopup({ ...cur, loading: true });
+    try {
+      const r = await api.lspNavigate(taskID, cur.path, cur.at.line, cur.at.character, includeTests);
+      if (!isCurrent(gen) || seq !== navSeqRef.current) return;
+      if (r.status !== 'ok') {
+        setNavPopup(null);
+        if (r.status === 'warming') setNavHint('语义索引准备中');
+        return;
+      }
+      const refs = r.references ?? [];
+      setNavPopup((p) =>
+        p
+          ? {
+              ...p,
+              includeTests,
+              references: refs,
+              excludedTestCount: r.excludedTestCount ?? 0,
+              truncated: !!r.truncated,
+              loading: false,
+            }
+          : p,
+      );
+    } catch (err) {
+      if (!isCurrent(gen) || seq !== navSeqRef.current) return;
+      setNavPopup(null);
+      setNavHint(err instanceof ApiError ? err.message : '用法加载失败');
+    }
+  };
+
+  const closeNavPopup = () => {
+    navSeqRef.current++;
+    setNavPopup(null);
+  };
+
+  /** 用法条目：库内跳转落点；库外直接用外部 IDE 带行号唤起（无可用工具时退回提示卡仅复制路径）。 */
+  const pickNavReference = (loc: LspNavLocation) => {
+    const cur = navPopup;
+    if (!cur) return;
+    closeNavPopup();
+    if (!loc.external) {
+      navigateTo(cur.frame, loc);
+      return;
+    }
+    const path = loc.externalPath ?? '';
+    if (!path) return;
+    const uri = resolveExternalOpenUri(path, loc.line + 1);
+    if (uri) openExternalUri(uri);
+    else setNavExternal({ path, line: loc.line });
+  };
+
+  /** 恢复栈帧：变更帧切回变更视图（选中不同则重取 diff）；浏览帧重新定位到来源符号。 */
+  const restoreNavFrame = (frame: NavFrame) => {
+    if (frame.mode === 'browse') {
+      showBrowseAt(frame.path, { line: frame.line, character: frame.character });
+      return;
+    }
+    setSideMode('changes');
+    if (frame.path !== selFileRef.current) void openDiff(frame.path);
+  };
+
+  /** 浏览 ← 返回：栈非空回到上一跳转来源（多级）；栈空回到变更视图（原一级行为）。 */
+  const goBackFromBrowse = () => {
+    const { frame, rest } = popNavFrame(navStackRef.current);
+    if (!frame) {
+      switchSideMode('changes');
+      return;
+    }
+    navStackRef.current = rest;
+    restoreNavFrame(frame);
+  };
+
+  /** 浏览头部「在 Diff 中查看」桥接：切回变更模式并选中该文件 diff（不入栈）。 */
+  const openChangeDiffOf = (path: string) => {
+    setSideMode('changes');
+    void openDiff(path);
+  };
+
+  useEffect(() => {
+    if (!navHint) return;
+    const t = setTimeout(() => setNavHint(''), NAV_HINT_MS);
+    return () => clearTimeout(t);
+  }, [navHint]);
 
   /** 工具栏刷新：浏览模式重拉全仓列表；变更模式重拉列表、人类改动与当前 diff。 */
   const refreshAll = async () => {
@@ -1179,11 +1384,20 @@ export function GitPanel({
     return (
       <>
         <div className="git-diff-header mono">
-          <button type="button" className="btn btn-small btn-ghost" onClick={() => switchSideMode('changes')}>
+          <button type="button" className="btn btn-small btn-ghost" onClick={goBackFromBrowse}>
             ← 返回
           </button>
           <CopyablePath path={browseFile.path} />
           <span className="header-meta">只读</span>
+          {rows.some((r) => r.path === browseFile.path) && (
+            <button
+              type="button"
+              className="btn btn-small btn-ghost"
+              onClick={() => openChangeDiffOf(browseFile.path)}
+            >
+              在 Diff 中查看
+            </button>
+          )}
         </div>
         {browseFile.state === 'loading' && (
           <div className="empty">
@@ -1201,7 +1415,14 @@ export function GitPanel({
         )}
         {browseFile.state === 'ready' && (
           <Suspense fallback={<div className="empty">加载文件视图…</div>}>
-            <ReadOnlyFileViewLazy key={browseFile.path} path={browseFile.path} content={browseFile.content} semanticTokens={semanticFetcher} />
+            <ReadOnlyFileViewLazy
+              key={browseFile.path}
+              path={browseFile.path}
+              content={browseFile.content}
+              semanticTokens={semanticFetcher}
+              locate={browseLocate?.path === browseFile.path ? browseLocate : undefined}
+              onNavigateSymbol={(at) => void requestSymbolNav('browse', browseFile.path, at)}
+            />
           </Suspense>
         )}
       </>
@@ -1577,6 +1798,31 @@ export function GitPanel({
         </ReviewModal>
       )}
 
+      {navPopup && (
+        <NavUsagesPopup
+          references={navPopup.references}
+          includeTests={navPopup.includeTests}
+          excludedTestCount={navPopup.excludedTestCount}
+          truncated={navPopup.truncated}
+          loading={navPopup.loading}
+          onToggleTests={() => void toggleNavTests()}
+          onPick={pickNavReference}
+          onClose={closeNavPopup}
+        />
+      )}
+      {navExternal && (
+        <NavExternalCard
+          externalPath={navExternal.path}
+          canOpen={resolveExternalOpenUri(navExternal.path, navExternal.line + 1) !== null}
+          onOpen={() => {
+            const uri = resolveExternalOpenUri(navExternal.path, navExternal.line + 1);
+            if (uri) openExternalUri(uri);
+          }}
+          onClose={() => setNavExternal(null)}
+        />
+      )}
+      {navHint && <div className="header-meta nav-hint">{navHint}</div>}
+
       <div className="git-diff">
         {/* 单一 diff 块恒挂载（hidden 切换可见性）——编辑会话/CM 实例跨浏览模式保活 */}
         {selFile && (
@@ -1617,6 +1863,10 @@ export function GitPanel({
                   onRefreshDiff={refreshDiff}
                   editIO={editIO}
                   semanticTokens={semanticFetcher}
+                  onNavigateSymbol={(at) => {
+                    const p = selFileRef.current;
+                    if (p) void requestSymbolNav('changes', p, at);
+                  }}
                   editModePreferred={editModePreferred}
                   onEditModeChange={setEditModePreferred}
                   modeOverride={modeOverride}

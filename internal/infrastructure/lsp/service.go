@@ -126,7 +126,7 @@ func (s *Service) ProcessSnapshot() []ProcessInfo {
 // SemanticTokens 返回 rel 的 gopls 语义 token。任何失败以 Status 表达，不返回 error。
 func (s *Service) SemanticTokens(ctx context.Context, taskID, root, rel string) TokensResult {
 	res := TokensResult{Legend: tokenCategories, Data: []uint32{}}
-	status, hint := s.withDoc(ctx, taskID, root, rel, func(ctx context.Context, sess *session, doc *openDoc) error {
+	status, hint := s.withDoc(ctx, taskID, root, rel, hotBudget, func(ctx context.Context, sess *session, doc *openDoc) error {
 		var tok struct {
 			Data []uint32 `json:"data"`
 		}
@@ -145,7 +145,7 @@ func (s *Service) SemanticTokens(ctx context.Context, taskID, root, rel string) 
 // Hover 透传 gopls textDocument/hover 的 contents。line/character 为 UTF-16 坐标。
 func (s *Service) Hover(ctx context.Context, taskID, root, rel string, line, character int) HoverResult {
 	var res HoverResult
-	status, hint := s.withDoc(ctx, taskID, root, rel, func(ctx context.Context, sess *session, doc *openDoc) error {
+	status, hint := s.withDoc(ctx, taskID, root, rel, hotBudget, func(ctx context.Context, sess *session, doc *openDoc) error {
 		var hov struct {
 			Contents json.RawMessage `json:"contents"`
 		}
@@ -164,8 +164,8 @@ func (s *Service) Hover(ctx context.Context, taskID, root, rel string, line, cha
 }
 
 // withDoc 解析语言与 canonical root，在拉起进程前完成受限打开（禁锢 + 大小/类型短路），再获取 gopls、
-// 同步文档并在 session 锁内执行 fn。冷启动等待预算 coldBudget，热态 RPC 预算 hotBudget。
-func (s *Service) withDoc(ctx context.Context, taskID, root, rel string, fn func(ctx context.Context, sess *session, doc *openDoc) error) (status Status, hint string) {
+// 同步文档并在 session 共享锁内执行 fn。冷启动等待预算 coldBudget，热态 RPC 预算 hot。
+func (s *Service) withDoc(ctx context.Context, taskID, root, rel string, hot time.Duration, fn func(ctx context.Context, sess *session, doc *openDoc) error) (status Status, hint string) {
 	spec, ok := specForPath(rel)
 	if !ok {
 		return StatusUnsupported, ""
@@ -200,30 +200,27 @@ func (s *Service) withDoc(ctx context.Context, taskID, root, rel string, fn func
 		}
 		return classify(err), ""
 	}
-	sess.mu.Lock()
-	defer sess.mu.Unlock()
 	rctx := cctx
 	if !cold {
 		var cancelHot context.CancelFunc
-		rctx, cancelHot = context.WithTimeout(cctx, hotBudget)
+		rctx, cancelHot = context.WithTimeout(cctx, hot)
 		defer cancelHot()
 	}
-	doc, err := sess.syncDoc(rctx, f, abs, fi)
+	err = sess.withSyncedDoc(rctx, f, abs, fi, func(doc *openDoc) error {
+		return fn(rctx, sess, doc)
+	})
 	if err != nil {
-		return classify(err), ""
-	}
-	if err := fn(rctx, sess, doc); err != nil {
 		return classify(err), ""
 	}
 	return StatusOK, ""
 }
 
-// classify 把内部错误映射为 fail-open 状态：额度满与超时/取消为 warming，不支持为 unsupported，其余 unavailable。
+// classify 把内部错误映射为 fail-open 状态：额度满、同步竞争与超时/取消为 warming，不支持为 unsupported，其余 unavailable。
 func classify(err error) Status {
 	switch {
 	case errors.Is(err, errUnsupported):
 		return StatusUnsupported
-	case errors.Is(err, errCapacity), errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+	case errors.Is(err, errCapacity), errors.Is(err, errSyncContended), errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		return StatusWarming
 	}
 	return StatusUnavailable

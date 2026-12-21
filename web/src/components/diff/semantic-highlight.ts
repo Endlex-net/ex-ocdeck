@@ -1,4 +1,4 @@
-import { StateEffect, StateField, type Extension, type Text } from '@codemirror/state';
+import { StateEffect, StateField, type EditorState, type Extension, type Text } from '@codemirror/state';
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
 import { getChunks, type Chunk } from '@codemirror/merge';
 import {
@@ -144,7 +144,46 @@ const semanticTokensField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
-export const semanticHighlightExtension: Extension = semanticTokensField;
+/**
+ * 原始 SemanticRange[]（按 from 升序）：供导航命中测试（Cmd+Click 下划线 / 点击），零 RPC。
+ * 文档变更即清空——编辑后 token 坐标与磁盘不再对应，写回后由 refreshSemanticTokens 重拉；
+ * 清空期间导航静默无命中（fail-open）。
+ */
+const semanticRangesField = StateField.define<SemanticRange[]>({
+  create: () => [],
+  update(ranges, tr) {
+    for (const e of tr.effects) {
+      if (e.is(setSemanticTokensEffect)) return [...e.value].sort((a, b) => a.from - b.from);
+    }
+    return tr.docChanged ? [] : ranges;
+  },
+});
+
+export const semanticHighlightExtension: Extension = [semanticTokensField, semanticRangesField];
+
+/** 按 from 升序二分定位包含 pos 的 token（区间 [from, to)）；无命中返回 null。 */
+export function semanticAt(ranges: readonly SemanticRange[], pos: number): SemanticRange | null {
+  let lo = 0;
+  let hi = ranges.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (ranges[mid].from <= pos) {
+      found = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (found < 0) return null;
+  const r = ranges[found];
+  return pos < r.to ? r : null;
+}
+
+/** 读取当前编辑器的原始 token 区间（无语义数据时为空数组）。 */
+export function semanticRangesOf(state: EditorState): SemanticRange[] {
+  return state.field(semanticRangesField);
+}
 
 async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));

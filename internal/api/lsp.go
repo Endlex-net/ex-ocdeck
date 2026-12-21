@@ -13,6 +13,7 @@ import (
 type lspBackend interface {
 	SemanticTokens(ctx context.Context, taskID, root, rel string) lsp.TokensResult
 	Hover(ctx context.Context, taskID, root, rel string, line, character int) lsp.HoverResult
+	Navigate(ctx context.Context, taskID, root, rel string, line, character int, includeTests bool) lsp.NavigateResult
 	// ProcessSnapshot 供系统进程监控只读采集 gopls 进程（GET /api/v1/system/processes）。
 	ProcessSnapshot() []lsp.ProcessInfo
 }
@@ -32,6 +33,27 @@ type lspHoverDTO struct {
 	InstallHint string          `json:"installHint,omitempty"`
 }
 
+// lspNavigateDTO 的 target 无定义时为 null；references 始终为数组。
+type lspNavigateDTO struct {
+	Status            string           `json:"status"`
+	Kind              string           `json:"kind,omitempty"`
+	Target            *lspLocationDTO  `json:"target"`
+	References        []lspLocationDTO `json:"references"`
+	ExcludedTestCount int              `json:"excludedTestCount"`
+	Truncated         bool             `json:"truncated"`
+	InstallHint       string           `json:"installHint,omitempty"`
+}
+
+// lspLocationDTO 的 preview 为该行文本（后端已 trim 并截断至 120 字符），库外或读取失败为空串。
+type lspLocationDTO struct {
+	Path         string `json:"path"`
+	Line         int    `json:"line"`
+	Character    int    `json:"character"`
+	External     bool   `json:"external"`
+	ExternalPath string `json:"externalPath"`
+	Preview      string `json:"preview"`
+}
+
 // SetLSPService 注入 LSP 旁路服务。未注入时端点返回 200 unavailable。
 func (s *Server) SetLSPService(svc lspBackend) {
 	s.lsp = svc
@@ -44,6 +66,7 @@ func (s *Server) registerLSPRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /api/v1/tasks/{id}/lsp/semantic-tokens", s.handleLSPSemanticTokens)
 	mux.HandleFunc("GET /api/v1/tasks/{id}/lsp/hover", s.handleLSPHover)
+	mux.HandleFunc("GET /api/v1/tasks/{id}/lsp/navigate", s.handleLSPNavigate)
 }
 
 func (s *Server) handleLSPSemanticTokens(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +107,48 @@ func (s *Server) handleLSPHover(w http.ResponseWriter, r *http.Request) {
 		Contents:    res.Contents,
 		InstallHint: res.InstallHint,
 	})
+}
+
+// handleLSPNavigate 为 Cmd+Click 跳转：点击位置落在声明上返回用法，否则返回定义目标。includeTests 仅 "1" 时保留测试引用。
+func (s *Server) handleLSPNavigate(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("id")
+	q := r.URL.Query()
+	rel := q.Get("path")
+	line, errLine := strconv.Atoi(q.Get("line"))
+	character, errChar := strconv.Atoi(q.Get("character"))
+	root, status := s.lspRoot(r.Context(), taskID, rel)
+	if status == "" && (errLine != nil || errChar != nil || line < 0 || character < 0) {
+		status = lsp.StatusUnsupported
+	}
+	if status != "" {
+		writeJSONBody(w, http.StatusOK, lspNavigateDTO{Status: string(status), References: []lspLocationDTO{}})
+		return
+	}
+	res := s.lsp.Navigate(r.Context(), taskID, root, rel, line, character, q.Get("includeTests") == "1")
+	writeJSONBody(w, http.StatusOK, lspNavigateToDTO(res))
+}
+
+func lspNavigateToDTO(res lsp.NavigateResult) lspNavigateDTO {
+	out := lspNavigateDTO{
+		Status:            string(res.Status),
+		Kind:              res.Kind,
+		References:        make([]lspLocationDTO, 0, len(res.References)),
+		ExcludedTestCount: res.ExcludedTestCount,
+		Truncated:         res.Truncated,
+		InstallHint:       res.InstallHint,
+	}
+	if res.Target != nil {
+		t := toLSPLocationDTO(*res.Target)
+		out.Target = &t
+	}
+	for _, loc := range res.References {
+		out.References = append(out.References, toLSPLocationDTO(loc))
+	}
+	return out
+}
+
+func toLSPLocationDTO(loc lsp.Location) lspLocationDTO {
+	return lspLocationDTO{Path: loc.Path, Line: loc.Line, Character: loc.Character, External: loc.External, ExternalPath: loc.ExternalPath, Preview: loc.Preview}
 }
 
 // lspRoot 为 LSP 端点解析任务 worktree：只读 DB 一次，不加任务锁。返回非空 status 时调用方直接 200 返回。

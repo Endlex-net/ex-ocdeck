@@ -23,9 +23,17 @@ func (f lspFakeTasks) Get(context.Context, string) (application.TaskRow, error) 
 }
 
 type lspFakeBackend struct {
-	calls  int
-	tokens lsp.TokensResult
-	procs  []lsp.ProcessInfo
+	calls           int
+	tokens          lsp.TokensResult
+	procs           []lsp.ProcessInfo
+	nav             lsp.NavigateResult
+	gotIncludeTests bool
+}
+
+func (f *lspFakeBackend) Navigate(_ context.Context, _, _, _ string, _, _ int, includeTests bool) lsp.NavigateResult {
+	f.calls++
+	f.gotIncludeTests = includeTests
+	return f.nav
 }
 
 func (f *lspFakeBackend) SemanticTokens(context.Context, string, string, string) lsp.TokensResult {
@@ -105,5 +113,80 @@ func TestLSPHoverInvalidPositionUnsupported(t *testing.T) {
 	rec := serveLSP(t, s, "/api/v1/tasks/t1/lsp/hover?path=a.go&line=1&character=-1")
 	if backend.calls != 0 || !strings.Contains(rec.Body.String(), `"status":"unsupported"`) {
 		t.Fatalf("calls=%d body=%s; negative character must be unsupported", backend.calls, rec.Body.String())
+	}
+}
+
+func TestLSPNavigateEscapingPathUnsupportedWithoutProbing(t *testing.T) {
+	backend := &lspFakeBackend{}
+	s := &Server{tasks: lspFakeTasks{row: application.TaskRow{WorktreePath: "/wt"}}, lsp: backend}
+	rec := serveLSP(t, s, "/api/v1/tasks/t1/lsp/navigate?path=../secret.go&line=1&character=1")
+	body := rec.Body.String()
+	if backend.calls != 0 || !strings.Contains(body, `"status":"unsupported"`) || !strings.Contains(body, `"references":[]`) {
+		t.Fatalf("calls=%d body=%s; escaping path must be unsupported with empty references", backend.calls, body)
+	}
+}
+
+func TestLSPNavigateInvalidPositionUnsupported(t *testing.T) {
+	backend := &lspFakeBackend{}
+	s := &Server{tasks: lspFakeTasks{row: application.TaskRow{WorktreePath: "/wt"}}, lsp: backend}
+	rec := serveLSP(t, s, "/api/v1/tasks/t1/lsp/navigate?path=a.go&line=1&character=-1")
+	if backend.calls != 0 || !strings.Contains(rec.Body.String(), `"status":"unsupported"`) {
+		t.Fatalf("calls=%d body=%s; negative character must be unsupported", backend.calls, rec.Body.String())
+	}
+}
+
+func TestLSPNavigateNilServiceUnavailable(t *testing.T) {
+	s := &Server{tasks: lspFakeTasks{row: application.TaskRow{WorktreePath: "/wt"}}}
+	rec := serveLSP(t, s, "/api/v1/tasks/t1/lsp/navigate?path=a.go&line=1&character=1")
+	if !strings.Contains(rec.Body.String(), `"status":"unavailable"`) {
+		t.Fatalf("body = %s, want unavailable", rec.Body.String())
+	}
+}
+
+func TestLSPNavigatePassthroughReferencesWithIncludeTests(t *testing.T) {
+	backend := &lspFakeBackend{nav: lsp.NavigateResult{
+		Status:            lsp.StatusOK,
+		Kind:              lsp.KindReferences,
+		Target:            &lsp.Location{Path: "a.go", Line: 2, Character: 5, Preview: "func F() {}"},
+		References:        []lsp.Location{{Path: "b.go", Line: 4, Character: 27, Preview: "x := F()"}, {External: true, ExternalPath: "/goroot/fmt/print.go"}},
+		ExcludedTestCount: 3,
+		Truncated:         true,
+	}}
+	s := &Server{tasks: lspFakeTasks{row: application.TaskRow{WorktreePath: "/wt"}}, lsp: backend}
+	rec := serveLSP(t, s, "/api/v1/tasks/t1/lsp/navigate?path=a.go&line=2&character=6&includeTests=1")
+	if !backend.gotIncludeTests {
+		t.Fatal("includeTests=1 not forwarded to backend")
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`"status":"ok"`,
+		`"kind":"references"`,
+		`"target":{"path":"a.go","line":2,"character":5,"external":false,"externalPath":"","preview":"func F() {}"}`,
+		`{"path":"b.go","line":4,"character":27,"external":false,"externalPath":"","preview":"x := F()"}`,
+		`{"path":"","line":0,"character":0,"external":true,"externalPath":"/goroot/fmt/print.go","preview":""}`,
+		`"excludedTestCount":3`,
+		`"truncated":true`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body = %s, missing %s", body, want)
+		}
+	}
+}
+
+func TestLSPNavigateDefaultFiltersTests(t *testing.T) {
+	backend := &lspFakeBackend{nav: lsp.NavigateResult{Status: lsp.StatusOK, Kind: lsp.KindDefinition}}
+	s := &Server{tasks: lspFakeTasks{row: application.TaskRow{WorktreePath: "/wt"}}, lsp: backend}
+	serveLSP(t, s, "/api/v1/tasks/t1/lsp/navigate?path=a.go&line=1&character=1")
+	if backend.gotIncludeTests {
+		t.Fatal("includeTests must default to false")
+	}
+}
+
+func TestLSPNavigateNoDefinitionNullTarget(t *testing.T) {
+	backend := &lspFakeBackend{nav: lsp.NavigateResult{Status: lsp.StatusOK, Kind: lsp.KindDefinition}}
+	s := &Server{tasks: lspFakeTasks{row: application.TaskRow{WorktreePath: "/wt"}}, lsp: backend}
+	body := serveLSP(t, s, "/api/v1/tasks/t1/lsp/navigate?path=a.go&line=1&character=1").Body.String()
+	if !strings.Contains(body, `"target":null`) || !strings.Contains(body, `"references":[]`) {
+		t.Fatalf("body = %s, want null target and empty references", body)
 	}
 }

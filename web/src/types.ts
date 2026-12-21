@@ -511,6 +511,31 @@ export const SEMANTIC_TOKEN_CATEGORIES = [
 ] as const;
 export type SemanticTokenCategory = (typeof SEMANTIC_TOKEN_CATEGORIES)[number];
 
+/** 符号跳转落点（后端冻结形状）：line/character 为 0-based UTF-16；external=true 时 path 为空、externalPath 为绝对路径；
+ *  库内条目 externalPath 为空串。 */
+export interface LspNavLocation {
+  path: string;
+  line: number;
+  character: number;
+  external: boolean;
+  externalPath?: string;
+  /** 该行文本（trim 后截断约 120 字符；库外条目为空串）：仅用法列表展示，空串不渲染。 */
+  preview?: string;
+}
+
+/** GET /api/v1/tasks/{id}/lsp/navigate：非 ok 时其余字段可省略。
+ *  status=ok 且 kind=definition 时 target 可能为 null（点击非标识符），前端静默不动作；
+ *  installHint 为后端可选增量，当前前端不展示（unavailable/unsupported 保持静默）。 */
+export interface LspNavigateResponse {
+  status: 'ok' | 'warming' | 'unavailable' | 'unsupported';
+  kind?: 'definition' | 'references';
+  target?: LspNavLocation | null;
+  references?: LspNavLocation[];
+  excludedTestCount?: number;
+  truncated?: boolean;
+  installHint?: string;
+}
+
 /** GET /api/v1/tasks/{id}/lsp/semantic-tokens?path=<p>（后端冻结形状，非 ok 时其余字段可省略）。 */
 export interface LspSemanticTokensResponse {
   status: 'ok' | 'warming' | 'unavailable' | 'unsupported';

@@ -17,8 +17,7 @@ func openSource(root, rel string) (f *os.File, resolved string, fi os.FileInfo, 
 	if err != nil {
 		return nil, "", nil, errUnsupported
 	}
-	inside, err := filepath.Rel(root, resolved)
-	if err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) || filepath.IsAbs(inside) {
+	if _, ok := relWithin(root, resolved); !ok {
 		return nil, "", nil, errUnsupported
 	}
 	f, err = os.Open(resolved)
@@ -30,6 +29,15 @@ func openSource(root, rel string) (f *os.File, resolved string, fi os.FileInfo, 
 		return nil, "", nil, errors.Join(errUnsupported, f.Close())
 	}
 	return f, resolved, fi, nil
+}
+
+// relWithin 返回 p 相对 root 的路径；p 不在 root 之下（含越界 ..）时 ok=false。
+func relWithin(root, p string) (string, bool) {
+	rel, err := filepath.Rel(root, p)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", false
+	}
+	return rel, true
 }
 
 // readBounded 从 FD 读取至多 limit 字节；内容超过 limit（包括 Stat 之后文件增长）即 unsupported。

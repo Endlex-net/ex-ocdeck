@@ -33,6 +33,7 @@ import {
 } from './annotation-ext';
 import AnnotationPill from './annotation-pill';
 import { EditSession } from './edit-session';
+import { symbolNavExtension, type SymbolPosition } from '../editor/symbol-nav';
 import MarkdownPreview, { type BlockLineRange } from './MarkdownPreview';
 import { pureAddedLineExtension } from './pure-added-ext';
 import {
@@ -78,6 +79,8 @@ interface DiffViewerProps {
   editIO?: EditIO;
   /** 语义高亮 token 拉取（GitPanel 绑定 taskID）；未提供则不叠加语义层。 */
   semanticTokens?: SemanticTokensFetcher;
+  /** Cmd+Click 符号导航（新侧 / 编辑模式）：回传 0-based UTF-16 落点；与批注手势独立，只读场景同样可用。 */
+  onNavigateSymbol?: (at: SymbolPosition) => void;
   /** 批注 3：编辑模式偏好提升到 key 之外（GitPanel）——切文件不丢编辑/查看模式。
    *  true 时本视图资格 eligible 即自动进入编辑（仍走完整预取/门禁/冻结 metadata 流程）；
    *  不可编辑文件自然落回查看并显示原因。 */
@@ -216,6 +219,7 @@ export default function DiffViewer({
   onRefreshDiff,
   editIO,
   semanticTokens,
+  onNavigateSymbol,
   editModePreferred = false,
   onEditModeChange,
   modeOverride,
@@ -224,6 +228,9 @@ export default function DiffViewer({
   onWrapChange,
 }: DiffViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  // 编辑器创建 effect 不把回调纳入 deps：经 ref 取最新落点处理函数
+  const navigateSymbolRef = useRef(onNavigateSymbol);
+  navigateSymbolRef.current = onNavigateSymbol;
   const wrapRef = useRef<HTMLDivElement>(null);
   const editorsRef = useRef<{ a?: EditorView; b?: EditorView; u?: EditorView }>({});
   const sessionRef = useRef<EditSession | null>(null);
@@ -956,6 +963,10 @@ export default function DiffViewer({
         annotationCandidateExtension,
         inlineRegionExtension,
         semanticHighlightExtension,
+        // 旧侧（a）不挂导航：旧侧未变更行映射本期不做（D4）；删除块在符号导航内部禁用
+        ...(side === 'old'
+          ? []
+          : [symbolNavExtension({ onNavigate: (at) => navigateSymbolRef.current?.(at) })]),
         ...(onCreateAnnotation
           ? [
               annotationGutter((ids) => onLocateAnnotations?.(ids)),
@@ -982,6 +993,7 @@ export default function DiffViewer({
         ...wrapExt,
         ...langExt,
         semanticHighlightExtension,
+        symbolNavExtension({ onNavigate: (at) => navigateSymbolRef.current?.(at) }),
         editLockCompartment.current.of(
           // F9/F18：退出或 discard 事务期间的任何重建（形态/换行/prop 变化）仍以只读锁态初始化
           exitingRef.current || discardBusyRef.current

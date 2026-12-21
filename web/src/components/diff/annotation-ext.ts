@@ -385,6 +385,8 @@ export function annotationGestures(opts: {
       dragging = false;
       firedOnDown = false;
       publish(null); // 新一次按下：收起既有胶囊
+      // Cmd/Meta 按下属于符号导航手势（symbol-nav）：不起行号单击与拖选批注
+      if (event.metaKey) return;
       const target = event.target as HTMLElement | null;
       if (!target || target.closest('.cm-annotationGutter')) return; // 标记 gutter 自有定位逻辑
       const gutterEl = target.closest('.cm-lineNumbers .cm-gutterElement');

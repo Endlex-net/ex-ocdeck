@@ -241,23 +241,36 @@ export function isHttpUri(uri: string): boolean {
 /**
  * 编辑器唤起 URI 构造（design.md D3/D7，spec 逐字同一契约）：
  * template 合法（含 {path} 且 scheme 前缀属于该工具族）→ 全部 {path} 替换为注入值，
- * 不再对替换结果做任何编码；非法/缺省 → 内置分支（行为不变）：
+ * 不再对替换结果做任何编码；自定义模板不注入行号（模板只定义 {path} 占位符）。
+ * 非法/缺省 → 内置分支：
  * 公共归一化仅反斜杠转 '/'；
  * VSCode/Cursor 分支同构：按 '/' 分段编码（盘符首段冒号保留字面），去开头 '/' 拼到
  * `<tool>://file/` 后，尾部 '/' 收敛为恰好一个（该收敛仅属于这两个分支）；
- * GoLand 分支：对归一化路径整体一次 encodeURIComponent（不复用/不叠加分段编码）；
+ * 带行号（line 为 1-based 正整数）时改为 `<tool>://file/<path>:<line>`，不再补尾部 '/'；
+ * GoLand 分支：对归一化路径整体一次 encodeURIComponent（不复用/不叠加分段编码），
+ * 带行号时追加 `&line=<line>`；
  * path 为空返回空串（调用侧不触发唤起）。
  */
-export function buildEditorUri(tool: EditorTool, path: string, template?: string | null): string {
+export function buildEditorUri(
+  tool: EditorTool,
+  path: string,
+  template?: string | null,
+  line?: number,
+): string {
   if (path === '') return '';
   const normalized = path.replace(/\\/g, '/');
   if (template != null && isValidUriTemplate(tool, template)) {
     return template.split('{path}').join(encodeTemplatePath(normalized));
   }
-  if (tool === 'goland') return `goland://open?file=${encodeURIComponent(normalized)}`;
+  const lineNo = line !== undefined && Number.isInteger(line) && line >= 1 ? line : 0;
+  if (tool === 'goland') {
+    const lineParam = lineNo ? `&line=${lineNo}` : '';
+    return `goland://open?file=${encodeURIComponent(normalized)}${lineParam}`;
+  }
   const encoded = normalized
     .split('/')
     .map((seg, i) => (i === 0 && /^[A-Za-z]:$/.test(seg) ? seg : encodeURIComponent(seg)))
     .join('/');
-  return `${tool}://file/${encoded.replace(/^\/+/, '').replace(/\/+$/, '')}/`;
+  const base = `${tool}://file/${encoded.replace(/^\/+/, '').replace(/\/+$/, '')}`;
+  return lineNo ? `${base}:${lineNo}` : `${base}/`;
 }

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -20,6 +21,11 @@ const maxOpenDocs = 64
 
 // stopGrace 是 shutdown/exit 之后等待进程退出的宽限，超时强杀进程组。
 const stopGrace = 2 * time.Second
+
+// syncAttempts 是同步完成后又被并发改写时的重试次数，耗尽按 warming fail-open。
+const syncAttempts = 2
+
+var errSyncContended = errors.New("lsp: document changed during sync")
 
 type sessionKey struct {
 	lang string
@@ -37,18 +43,21 @@ type session struct {
 	legendMods  []string
 	lastUsed    time.Time // 由 pool.mu 保护
 
-	mu   sync.Mutex // 串行化文档同步与请求，保证 version 与返回 tokens 对齐
+	// mu 读写分离：文档同步（didOpen/didChange/didClose 与 docs 变更）独占写锁保证通知有序；
+	// 请求在读锁内执行，RPC 期间文档状态固定（tokens 与 contentHash 对齐），只读请求之间可并发。
+	mu   sync.RWMutex
 	docs map[string]*openDoc
 }
 
 // openDoc 记录 gopls 中一个已打开文档的同步状态。
 type openDoc struct {
 	uri      string
+	path     string
 	version  int
 	mtime    time.Time
 	size     int64
 	hash     string
-	lastUsed time.Time
+	lastUsed atomic.Int64 // UnixNano；读路径在共享锁内更新，故用原子变量
 }
 
 // launch 拉起 gopls 并完成 initialize 握手。返回值非 nil 表示进程已启动（即使握手失败，进程也已被强杀回收），
@@ -158,31 +167,74 @@ func (s *session) kill() {
 	<-s.exited
 }
 
-// syncDoc 让 gopls 中的文档与磁盘一致。(mtime,size) 未变直接复用已知 hash；变化时经同一 FD 有界读取、规范化，
-// contentHash 不同则先发 didChange 全量，再返回最新文档状态。调用方须持有 s.mu。
-func (s *session) syncDoc(ctx context.Context, f *os.File, abs string, fi os.FileInfo) (*openDoc, error) {
+// isFresh 报告 abs 已同步且 (mtime,size) 与本次 stat 一致。只读，共享锁内可调用。
+func (s *session) isFresh(abs string, fi os.FileInfo) bool {
 	doc, ok := s.docs[abs]
-	if ok && doc.mtime.Equal(fi.ModTime()) && doc.size == fi.Size() {
-		doc.lastUsed = time.Now()
-		return doc, nil
+	return ok && doc.mtime.Equal(fi.ModTime()) && doc.size == fi.Size()
+}
+
+// withSyncedDoc 保证 abs 与磁盘一致后，在共享锁内执行 fn。同步后若又被并发改写则重试，耗尽返回 errSyncContended。
+func (s *session) withSyncedDoc(ctx context.Context, f *os.File, abs string, fi os.FileInfo, fn func(doc *openDoc) error) error {
+	for range syncAttempts {
+		if err := s.syncIfStale(ctx, f, abs, fi); err != nil {
+			return err
+		}
+		if ran, err := s.runIfFresh(abs, fi, fn); ran {
+			return err
+		}
 	}
+	return errSyncContended
+}
+
+// syncIfStale 文档缺失或与磁盘不一致时在独占锁内同步；常态命中只取读锁。
+func (s *session) syncIfStale(ctx context.Context, f *os.File, abs string, fi os.FileInfo) error {
+	s.mu.RLock()
+	fresh := s.isFresh(abs, fi)
+	s.mu.RUnlock()
+	if fresh {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.isFresh(abs, fi) {
+		return nil
+	}
+	return s.syncDoc(ctx, f, abs, fi)
+}
+
+// runIfFresh 在读锁内执行 fn；文档已不新鲜时 ran=false。
+func (s *session) runIfFresh(abs string, fi os.FileInfo, fn func(doc *openDoc) error) (ran bool, err error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.isFresh(abs, fi) {
+		return false, nil
+	}
+	doc := s.docs[abs]
+	doc.lastUsed.Store(time.Now().UnixNano())
+	return true, fn(doc)
+}
+
+// syncDoc 把磁盘内容同步到 gopls：新文档 didOpen；内容哈希变化时 didChange 全量。(mtime,size) 变化但哈希未变只刷新元数据。
+// 经同一 FD 有界读取并规范化。调用方须持有 s.mu 写锁。
+func (s *session) syncDoc(ctx context.Context, f *os.File, abs string, fi os.FileInfo) error {
 	raw, err := readBounded(f, diffreview.FileEditMaxBytes)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if diffreview.IsBinaryBytes(raw) {
-		return nil, errUnsupported
+		return errUnsupported
 	}
 	text := normalizeSource(raw)
 	hash := diffreview.SHA256Hex([]byte(text))
+	doc, ok := s.docs[abs]
 	switch {
 	case !ok:
 		if len(s.docs) >= maxOpenDocs {
 			if err := s.closeLeastUsed(ctx); err != nil {
-				return nil, err
+				return err
 			}
 		}
-		doc = &openDoc{uri: fileURI(abs), version: 1}
+		doc = &openDoc{uri: fileURI(abs), path: abs, version: 1}
 		err = s.client.notify(ctx, "textDocument/didOpen", map[string]any{"textDocument": map[string]any{
 			"uri": doc.uri, "languageId": s.key.lang, "version": doc.version, "text": text,
 		}})
@@ -195,17 +247,18 @@ func (s *session) syncDoc(ctx context.Context, f *os.File, abs string, fi os.Fil
 		})
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	doc.mtime, doc.size, doc.hash, doc.lastUsed = fi.ModTime(), fi.Size(), hash, time.Now()
-	return doc, nil
+	doc.mtime, doc.size, doc.hash = fi.ModTime(), fi.Size(), hash
+	doc.lastUsed.Store(time.Now().UnixNano())
+	return nil
 }
 
 func (s *session) closeLeastUsed(ctx context.Context) error {
 	var oldest string
 	var victim *openDoc
 	for p, d := range s.docs {
-		if victim == nil || d.lastUsed.Before(victim.lastUsed) {
+		if victim == nil || d.lastUsed.Load() < victim.lastUsed.Load() {
 			oldest, victim = p, d
 		}
 	}
