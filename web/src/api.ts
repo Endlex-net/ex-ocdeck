@@ -10,12 +10,17 @@ import type {
   FileEditRead,
   FileEditWriteInput,
   FileEditWriteResult,
-  GitBranchDiffFilesResult,
+  LspNavigateResponse,
+  LspStatusResponse,
+  LspSemanticTokensResponse,
   GitDiffResult,
+  GitDiscardResult,
+  GitRepoFilesResult,
   GitStatus,
   GlobalEnvMode,
   GlobalEnvResponse,
   HostEnvResponse,
+  HumanOpsResult,
   LifecycleConfig,
   NotificationConfig,
   NotificationConfigPut,
@@ -26,10 +31,13 @@ import type {
   Project,
   ProjectDetail,
   ProjectKind,
+  ReviewIgnoreResult,
+  ReviewScope,
   ServerStatus,
   Submission,
   SubmissionAnnotationRef,
   SubmissionsListResponse,
+  SubmissionType,
   Task,
   TaskDetail,
   TaskInfoPatch,
@@ -80,11 +88,42 @@ export class ApiError extends Error {
   }
 }
 
+/** GET /api/v1/system/processes：进程资源快照；未运行进程可由后端省略或以 status 标注。 */
+export type SystemProcessCategory = 'self' | 'lsp' | 'opencode' | 'shell';
+export interface SystemProcess {
+  name: string;
+  category: SystemProcessCategory;
+  pid: number;
+  rssBytes: number;
+  cpuPercent: number;
+  status: string;
+}
+export interface SystemProcessesResponse {
+  processes: SystemProcess[];
+  collectedAt: number;
+}
+
+/** GET /api/v1/system/processes/stats?hours=24：5 分钟资源采样桶；无样本时段直接缺桶。 */
+export interface SystemProcessStatsBucket {
+  ts: number;
+  totalRssBytes: number;
+  totalCpuPercent: number;
+  selfRssBytes: number;
+  lspRssBytes: number;
+  opencodeRssBytes: number;
+  sampleCount: number;
+}
+export interface SystemProcessStatsResponse {
+  buckets: SystemProcessStatsBucket[];
+  collectedAt: number;
+}
+
 async function request<T>(
   method: string,
   path: string,
   body?: unknown,
   query?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<T> {
   let url = `/api/v1${path}`;
   if (query) {
@@ -102,6 +141,7 @@ async function request<T>(
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
     });
   } catch {
     throw new ApiError(0, 'network_error', '无法连接服务端（ocdeck-server 未运行？）');
@@ -293,37 +333,57 @@ export const api = {
 
   serverStatus: () => request<ServerStatus>('GET', '/server/status'),
 
+  /** 进程资源快照：前端每 5 秒轮询，离开资源 tab 即取消。 */
+  getSystemProcesses: (signal?: AbortSignal) =>
+    request<SystemProcessesResponse>('GET', '/system/processes', undefined, undefined, signal),
+
+  /** 24 小时资源趋势；与进程快照共用 5 秒刷新节奏及取消信号。 */
+  getSystemProcessStats: (signal?: AbortSignal) =>
+    request<SystemProcessStatsResponse>('GET', '/system/processes/stats', undefined, { hours: '24' }, signal),
+
   /** 重启全局共享的 OpenCode 服务（v2 专属）：204 成功；422 invalid_state（v1 / 能力不可用 / 关闭中）；500 internal。 */
   restartAgentService: () => request<void>('POST', '/server/agent/restart'),
 
   /** 跨项目活跃会话列表（design.md D3）：快照语义，agentStatus 不可用时缺省。 */
   listActiveSessions: () => request<ActiveSessionItem[]>('GET', '/tasks/active'),
 
-  gitStatus: (taskID: string) => request<GitStatus>('GET', `/tasks/${taskID}/git/status`),
-  /** 单文件两侧版本内容（八字段契约，见 GitDiffResult）；path 恒非空（空 path 由服务端拒绝）。 */
-  gitDiff: (taskID: string, ref: string, path: string, untracked: boolean) =>
-    request<GitDiffResult>('GET', `/tasks/${taskID}/git/diff`, undefined, {
-      ...(ref ? { ref } : {}),
-      ...(path ? { path } : {}),
-      ...(untracked ? { untracked: '1' } : {}),
-    }),
-  /** paths 为空数组 = 提交全部改动。 */
-  gitCommit: (taskID: string, message: string, paths: string[]) =>
-    request<void>('POST', `/tasks/${taskID}/git/commit`, { message, paths }),
+  /** 文件列表（契约 §2.4.1）：view 缺省 working；每路径一行，屏蔽规则由服务端过滤。 */
+  gitStatus: (taskID: string, view: ReviewScope = 'working') =>
+    request<GitStatus>('GET', `/tasks/${taskID}/git/status`, undefined, { view }),
+  /** 单文件两侧内容（八字段契约）：scope=task 旧侧 merge-base、working 旧侧 HEAD；新侧恒为工作区。 */
+  gitDiff: (taskID: string, path: string, scope: ReviewScope) =>
+    request<GitDiffResult>('GET', `/tasks/${taskID}/git/diff`, undefined, { path, scope }),
   gitPush: (taskID: string) => request<void>('POST', `/tasks/${taskID}/git/push`),
+  /** 撤销单文件变更（契约 §4）：scope 决定恢复基线（task=merge-base，working=HEAD）。 */
+  gitDiscard: (taskID: string, path: string, scope: ReviewScope) =>
+    request<GitDiscardResult>('POST', `/tasks/${taskID}/git/discard`, { path, scope }),
+  /** 人类手动改动明细（契约 §5.4）。 */
+  gitHumanOps: (taskID: string) => request<HumanOpsResult>('GET', `/tasks/${taskID}/git/human-ops`),
+  /** paths 缺省或空数组 = 清空全部未同步记录。 */
+  gitClearHumanOps: (taskID: string, paths?: string[]) =>
+    request<void>('DELETE', `/tasks/${taskID}/git/human-ops`, paths && paths.length > 0 ? { paths } : undefined),
 
-  /** 分支对比变更文件列表（git-page-enhancements D2）：three-dot 语义唯一由服务端执行，
-   *  base 为用户输入原值；响应 baseRef 精确回显、无任何 OID 字段。 */
-  gitBranchDiffFiles: (taskID: string, base: string) =>
-    request<GitBranchDiffFilesResult>('GET', `/tasks/${taskID}/git/branch-diff/files`, undefined, {
-      base,
-    }),
-  /** 分支对比单文件 diff：旧侧 merge-base 版本、新侧 HEAD 版本，复用 GitDiffResult 八字段契约。 */
-  gitBranchDiffFile: (taskID: string, base: string, path: string) =>
-    request<GitDiffResult>('GET', `/tasks/${taskID}/git/branch-diff/file`, undefined, {
-      base,
-      path,
-    }),
+  /** 全仓文件路径（浏览模式，契约 §2.3）：只读，无审阅语义。 */
+  gitFiles: (taskID: string) => request<GitRepoFilesResult>('GET', `/tasks/${taskID}/git/files`),
+
+  /** 标记已审（契约 §2.2）：expectedFingerprint 与服务端当前指纹不等时 409（ApiError.status）。 */
+  gitMarkReviewed: (taskID: string, scope: ReviewScope, path: string, expectedFingerprint: string) =>
+    request<void>('PUT', `/tasks/${taskID}/git/reviewed`, { scope, path, expectedFingerprint }),
+  gitUnmarkReviewed: (taskID: string, scope: ReviewScope, path: string) =>
+    request<void>('DELETE', `/tasks/${taskID}/git/reviewed`, undefined, { scope, path }),
+  /** 批量标记（契约 §2.2）：outdated 路径服务端默认跳过。 */
+  gitBatchMarkReviewed: (taskID: string, scope: ReviewScope, paths: string[]) =>
+    request<void>('POST', `/tasks/${taskID}/git/reviewed/batch`, { scope, paths, skipOutdated: true }),
+
+  /** 项目文件屏蔽规则（契约 §2.5.3）：PUT 整体替换，空数组合法。 */
+  getReviewIgnore: (projectID: string) =>
+    request<ReviewIgnoreResult>('GET', `/projects/${projectID}/review-ignore`),
+  putReviewIgnore: (projectID: string, patterns: string[]) =>
+    request<ReviewIgnoreResult>('PUT', `/projects/${projectID}/review-ignore`, { patterns }),
+  /** 全局屏蔽规则（M4 修订）：GET/PUT /config/review-ignore，形状 {"patterns":[...]} 与项目级同构。 */
+  getGlobalReviewIgnore: () => request<ReviewIgnoreResult>('GET', '/config/review-ignore'),
+  putGlobalReviewIgnore: (patterns: string[]) =>
+    request<ReviewIgnoreResult>('PUT', '/config/review-ignore', { patterns }),
 
   /** 批注列表 + 提交能力（diff-review-workbench D8）；submitCapability.state 非 supported 禁用提交。 */
   listAnnotations: (taskID: string) =>
@@ -338,8 +398,17 @@ export const api = {
     request<void>('DELETE', `/tasks/${taskID}/annotations/${annotationID}`),
 
   /** 提交批注：条目携带 id+revision（与请求时一致，复核失败 409）。 */
-  createSubmission: (taskID: string, annotations: SubmissionAnnotationRef[], note: string) =>
-    request<Submission>('POST', `/tasks/${taskID}/annotation-submissions`, { annotations, note }),
+  createSubmission: (
+    taskID: string,
+    annotations: SubmissionAnnotationRef[],
+    note: string,
+    type: SubmissionType = 'review',
+  ) =>
+    request<Submission>('POST', `/tasks/${taskID}/annotation-submissions`, {
+      type,
+      annotations,
+      note,
+    }),
   /** 分区列表：queue=queued/sending、history=sent、failures=failed/delivery_unknown。 */
   listSubmissions: (taskID: string) =>
     request<SubmissionsListResponse>('GET', `/tasks/${taskID}/annotation-submissions`),
@@ -357,6 +426,42 @@ export const api = {
   /** 文件编辑写回：hash/换行风格/mode 不一致 409 零写盘；成功返回新 baseHash。 */
   gitFileWrite: (taskID: string, body: FileEditWriteInput) =>
     request<FileEditWriteResult>('POST', `/tasks/${taskID}/git/file`, body),
+  /** 语义高亮 token（后端并行实现；调用方须静默降级非 ok / 网络错误）。 */
+  lspSemanticTokens: (taskID: string, path: string, signal?: AbortSignal) =>
+    request<LspSemanticTokensResponse>(
+      'GET',
+      `/tasks/${taskID}/lsp/semantic-tokens`,
+      undefined,
+      { path },
+      signal,
+    ),
+  /** LSP 状态灯（轮询，调用方须静默降级失败）。 */
+  lspStatus: (taskID: string, signal?: AbortSignal) =>
+    request<LspStatusResponse>('GET', `/tasks/${taskID}/lsp/status`, undefined, undefined, signal),
+
+  /** 符号跳转（review 导航）：line/character 为 0-based UTF-16；过滤开关切换即重新请求（服务端过滤，不可前端重滤）。 */
+  lspNavigate: (
+    taskID: string,
+    path: string,
+    line: number,
+    character: number,
+    includeTests: boolean,
+    includeGenerated: boolean,
+    signal?: AbortSignal,
+  ) =>
+    request<LspNavigateResponse>(
+      'GET',
+      `/tasks/${taskID}/lsp/navigate`,
+      undefined,
+      {
+        path,
+        line: String(line),
+        character: String(character),
+        includeTests: includeTests ? '1' : '0',
+        includeGenerated: includeGenerated ? '1' : '0',
+      },
+      signal,
+    ),
 
   /** base 为 `/projects/:id/env` 或 `/tasks/:id/env`，二者同构。 */
   getEnv: (base: string) => request<EnvResponse>('GET', base),

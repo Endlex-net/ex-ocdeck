@@ -252,7 +252,7 @@ func (m *Manager) PreflightDelete(ctx context.Context, wtPath string, opts Prefl
 	return nil
 }
 
-// DirtyFiles 返回 worktree 中 dirty/untracked 文件路径集合（porcelain v2）。
+// DirtyFiles 返回 worktree 中相对 HEAD 的变更及 untracked 文件路径集合（git.Status 口径）。
 // 用于删除二次门禁：preflight 快照与删除前快照对比，preflight 后新产生的 dirty
 // 未经确认不得删（design.md §19 B7c）。worktree 不存在返回空集 + nil。
 func (m *Manager) DirtyFiles(ctx context.Context, wtPath string) (map[string]struct{}, error) {
@@ -262,18 +262,17 @@ func (m *Manager) DirtyFiles(ctx context.Context, wtPath string) (map[string]str
 		}
 		return nil, fmt.Errorf("worktree: stat for dirty snapshot: %w", err)
 	}
-	entries, err := git.Status(ctx, wtPath)
+	treeish, err := git.HeadTreeish(ctx, wtPath)
+	if err != nil {
+		return nil, fmt.Errorf("worktree: resolve HEAD for dirty snapshot: %w", err)
+	}
+	entries, err := git.Status(ctx, wtPath, treeish)
 	if err != nil {
 		return nil, fmt.Errorf("worktree: status for dirty snapshot: %w", err)
 	}
 	out := make(map[string]struct{}, len(entries))
 	for _, e := range entries {
-		key := e.Path
-		if e.Rename != "" {
-			// rename 以 "old\x00new" 复合键记录，避免歧义。
-			key = e.Rename + "\x00" + e.Path
-		}
-		out[key] = struct{}{}
+		out[e.Path] = struct{}{}
 	}
 	return out, nil
 }

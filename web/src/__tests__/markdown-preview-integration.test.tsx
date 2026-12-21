@@ -16,9 +16,9 @@ import { flushUI, mount, rerender, stubMatchMedia } from './cm-test-env';
 
 vi.mock('../api', () => ({
   api: {
+    lspStatus: vi.fn(async () => ({ status: 'idle' })),
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
-    gitCommit: vi.fn(),
     gitPush: vi.fn(),
     gitFileRead: vi.fn(),
     gitFileWrite: vi.fn(),
@@ -52,6 +52,8 @@ function makeMdDiff(over: Partial<GitDiffResult>): GitDiffResult {
     newMode: '100644',
     isBinary: false,
     truncated: false,
+    fingerprint: 'fp',
+    reviewState: 'unreviewed',
     ...over,
   };
 }
@@ -90,8 +92,6 @@ function renderViewer(over: ViewerOptions) {
     <DiffViewer
       diff={over.diff}
       path={over.path ?? 'a.md'}
-      sourceRef=""
-      untracked={false}
       annotations={[]}
       onCreateAnnotation={over.onCreateAnnotation ?? (async () => {})}
       editIO={over.editIO}
@@ -671,14 +671,16 @@ describe('预览与编辑/批注互斥（D4，tasks 4.4）', () => {
     await until(() => editorViews(container).length === 1);
     const view = editorViews(container)[0];
 
-    // 源码模式手势打开内联批注草稿（选区须为非空行，空行是点击不是拖选）
+    // 源码模式手势打开内联批注草稿（选区须为非空行，空行是点击不是选区）；键盘扩选仅浮出胶囊
     act(() => {
       view.dispatch({
         selection: { anchor: view.state.doc.line(1).from, head: view.state.doc.line(1).to },
+        userEvent: 'select',
       });
-      container
-        .querySelectorAll('.cm-line')[0]
-        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    expect(container.querySelector('.ann-inline')).toBeNull();
+    act(() => {
+      container.querySelector<HTMLButtonElement>('.ann-pill')!.click();
     });
     expect(container.querySelector('.ann-inline')).toBeTruthy();
 
@@ -731,29 +733,29 @@ describe('GitPanel 集成：预览选择不跨文件保留（D3）', () => {
     const files: GitFileEntry[] = [
       {
         path: 'doc/a.md',
-        x: 'M',
-        y: ' ',
-        staged: false,
-        unstaged: true,
-        untracked: false,
         additions: 1,
         deletions: 1,
         isBinary: false,
+        reviewState: 'unreviewed',
+        committedAhead: false,
       },
       {
         path: 'doc/b.md',
-        x: 'M',
-        y: ' ',
-        staged: false,
-        unstaged: true,
-        untracked: false,
         additions: 1,
         deletions: 1,
         isBinary: false,
+        reviewState: 'unreviewed',
+        committedAhead: false,
       },
     ];
-    gitStatusMock.mockResolvedValue({ branch: 'main', files });
-    gitDiffMock.mockImplementation((_taskID, _ref, path) => {
+    gitStatusMock.mockResolvedValue({
+      branch: 'main',
+      masterAvailable: true,
+      masterRef: '',
+      masterShortOid: '',
+      files,
+    });
+    gitDiffMock.mockImplementation((_taskID, path) => {
       const content =
         path === 'doc/a.md'
           ? makeMdDiff({})

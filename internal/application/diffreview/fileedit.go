@@ -85,6 +85,12 @@ type FileEditWriteResult struct {
 	BaseHash string // 新精确字节 hash
 }
 
+// HumanEditRecorder 在 adapter 持锁、rename 之前调用（契约 §5.2 修复 2：先记账后写文件）。
+// pre 为写前原始字节（与 baseHash 一致），post 为即将落盘的原始字节，newHash 为其 hash。
+// 记账失败 → 文件未写入、记录未变化，调用方可安全重试。返回的 rollback 在 rename 失败时调用，
+// 恢复记账前状态（已有行恢复原值，无行则删除），不删除既有未同步改动。
+type HumanEditRecorder func(ctx context.Context, pre, post []byte, newHash string) (rollback func() error, err error)
+
 // --- FileEditPort（consumer-owned，task 层 adapter 实现，design.md D9） ---
 //
 // 读取：ReadRaw 返回常规文件的原始字节 + 完整 chmod 值；非常规/缺失 → Exists=false。
@@ -138,7 +144,8 @@ type FileEditPort interface {
 	// 错误映射：任务锁冲突/conflict（hash/换行/mode 变化/终检失败）→ conflict；
 	// 任务不存在 → not_found；worktree 空 → invalid_state；非 repo → invalid_input；
 	// 禁锢逃逸/请求格式（adapter 侧二次防御）→ invalid_input；IO → internal。
-	Write(ctx context.Context, taskID string, req FileEditWriteRequest) (FileEditWriteResult, error)
+	// record 在 rename 之前调用（见 HumanEditRecorder）；记账失败须零写盘返回。
+	Write(ctx context.Context, taskID string, req FileEditWriteRequest, record HumanEditRecorder) (FileEditWriteResult, error)
 }
 
 // --- 领域纯函数（design.md D5，由 Service 与 adapter 共用，领域逻辑归属本包） ---
@@ -383,8 +390,13 @@ func (s *Service) WriteFile(ctx context.Context, taskID string, req FileEditWrit
 		return FileEditWriteResult{}, newFileEditErr(ReasonInvalidInput, "baseMode has no owner write bit (read-only file)")
 	}
 
-	// 步骤 2-9 委托 adapter（持锁、禁锢、重读比对、重建、临时文件、终检、rename）。
-	return s.fileEdit.Write(ctx, taskID, req)
+	// 步骤 2-9 委托 adapter（持锁、禁锢、重读比对、重建、临时文件、终检、记账、rename）。
+	// 人类改动记账（契约 §5.2）在 rename 之前经 recorder 完成：纯 DB，不 fork git。
+	res, err := s.fileEdit.Write(ctx, taskID, req, s.humanEditRecorder(taskID, req.Path, req.BaseHash))
+	if err != nil {
+		return FileEditWriteResult{}, err
+	}
+	return FileEditWriteResult{BaseHash: res.BaseHash}, nil
 }
 
 // --- 错误（domain 层 err-first，供 service 用例返回，adapter 映射为 code） ---

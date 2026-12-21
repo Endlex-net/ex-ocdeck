@@ -30,8 +30,8 @@ func newUnregisteredOCClient() *unregisteredOCClient {
 // client（provider_not_found，零网络副作用——specs「Provider registry 分派」）。
 // 生产能力调用（sessions/status/attention/prompts/titles）经 task 层能力出口桥
 // （buildTaskOCClient/startSSE → spiBridgeOCClient）消费 Provider 窄接口，本
-// 工厂仅承接无窄接口对应的探活/原始事件通道（Health/Probe/raw-SubscribeEvents/
-// ProbePromptAsyncCapability——非能力面 fallback）。
+// 工厂仅承接无窄接口对应的探活/原始事件通道（Health/Probe/raw-SubscribeEvents——
+// 非能力面 fallback）。
 func NewRegistryDispatchFactory(registry *appagent.Registry) OCClientFactory {
 	return func(providerID string, port int, password string, opts appagent.Options) OCClient {
 		// mutation 证据（已验证 → 红 → 还原）：分派判定旁路（Get 调用删除/恒真）

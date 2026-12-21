@@ -32,9 +32,25 @@
   /* git 评审文件列表状态色（git-page-enhancements tasks 6.1 三次裁决，覆盖前两轮映射）：
      已暂存取 --success 成功绿、未跟踪取 --warn 警告琥珀（明暗主题随各 token 提亮规则自动适配）；
      未暂存 teal 为硬裁决 rgb 值（明暗主题同一色值，不得改）。 */
-  --git-staged: var(--success);
-  --git-unstaged: rgb(128, 203, 196);
-  --git-untracked: var(--warn);
+
+  /* Review 文件图标：浅色表面上的图形对比度约 4.5–5.2:1；
+     多色 SVG 由 file-icons.tsx 引用，暗色组在同名 token 下覆写。 */
+  --file-icon-go: #007c99;
+  --file-icon-markdown: #34748f;
+  --file-icon-json: #8a6500;
+  --file-icon-yaml: #805fa4;
+  --file-icon-sql: #2f7280;
+  --file-icon-typescript: #356fae;
+  --file-icon-css: #7a5fb5;
+  --file-icon-html: #b44f32;
+  --file-icon-toml: #876847;
+  --file-icon-file: #5f7183;
+  --file-icon-folder: #5f7488;
+  --file-icon-document-fill: var(--bg);
+  --file-icon-folder-fill: var(--bg);
+  --file-icon-test: #c9433a;
+  --file-icon-test-edge: var(--surface);
+  --file-icon-test-mark: #ffffff;
 
   /* 派生表面 */
   --accent-soft: color-mix(in oklch, var(--accent) 9%, var(--bg));
@@ -45,6 +61,13 @@
   --warn-soft: color-mix(in oklch, var(--warn) 16%, var(--bg));
   --danger-soft: color-mix(in oklch, var(--danger) 10%, var(--bg));
   --info-soft: color-mix(in oklch, var(--info) 9%, var(--bg));
+
+  /* diff 行底色独立调低：长时间阅读需要弱干扰；全站徽标/警告仍使用上方 stronger soft 色。
+     引用语义变量，明暗主题自动重算，不覆盖 diff 词级与 gutter 的导航层次。 */
+  --diff-deleted-line: color-mix(in oklch, var(--danger) 5%, var(--editor-bg));
+  --diff-added-line: color-mix(in oklch, var(--success) 6%, var(--editor-bg));
+  --diff-modified-line: color-mix(in oklch, var(--accent) 5%, var(--editor-bg));
+  --diff-deleted-chunk: color-mix(in oklch, var(--muted) 4%, var(--editor-bg));
 
   /* 终端面板：跟随应用主题（亮色主题 = 浅底深字终端）。
      暗色组见 [data-theme="dark"]；xterm 配色常量与这组值对齐（terminal/theme.ts） */
@@ -60,6 +83,47 @@
 
   /* 编辑器光标（CM .cm-cursor border-left / caret-color 消费）：浅底用墨色（≈18:1 对比度） */
   --editor-caret: var(--ink);
+  /* 编辑器独立背景/选区：默认沿用页面；深色可单独试验，不改全局 --bg。 */
+  --editor-bg: var(--bg);
+  --editor-selection: color-mix(in oklch, var(--accent) 24%, transparent);
+
+  /* 编辑器语法高亮：沿用 JetBrains Light 的绿字符串 / 灰注释 / 蓝数字，
+     关键字按 GoLand 参照保留暖橙；独立 token，不消费品牌 accent 与 diff 语义色。 */
+  --syntax-text: #1f2328;
+  --syntax-keyword: #9e4a12;
+  --syntax-control: #9e4a12;
+  --syntax-constant: #9e4a12;
+  --syntax-string: #067d17;
+  --syntax-number: #1750eb;
+  --syntax-comment: #707070;
+  --syntax-type: #1f2328;
+  --syntax-class: #1f2328;
+  --syntax-namespace: #1f2328;
+  --syntax-function: #00627a;
+  --syntax-property: #1f2328;
+  --syntax-local: #1f2328;
+  --syntax-parameter: #1f2328;
+  --syntax-operator: #1f2328;
+
+  /* 语义高亮（review 语义层）：浅色板取 JetBrains Light 语义近似值，仅覆盖前景色。 */
+  --sem-funcDecl: #00627a;
+  --sem-funcDecl-style: normal;
+  --sem-methodDecl: #00627a;
+  --sem-methodDecl-style: normal;
+  --sem-funcCall: #00627a;
+  --sem-methodCall: #00627a;
+  --sem-type: #7a3e9d;
+  --sem-interfaceType: #7a3e9d;
+  --sem-interfaceType-style: normal;
+  --sem-builtinType: #9e4a12;
+  --sem-field: #871094;
+  --sem-param: #871094;
+  --sem-paramDecl: #871094;
+  --sem-const: #1750eb;
+  --sem-constDecl: #1750eb;
+  --sem-namespace: #1f2328;
+  --sem-variable: #1f2328;
+  --sem-variable-style: normal;
 
   --radius: 8px;
   --shadow-pop: 0 4px 16px color-mix(in oklch, var(--fg) 12%, transparent);
@@ -88,6 +152,24 @@
   --warn: oklch(0.78 0.13 75);
   --danger: oklch(0.70 0.18 27);
 
+  /* Review 文件图标：沿用深底调色板；纸面与测试角标的明暗关系随主题翻转。 */
+  --file-icon-go: #65c7e3;
+  --file-icon-markdown: #79b8d4;
+  --file-icon-json: #d7ba72;
+  --file-icon-yaml: #b7a1d8;
+  --file-icon-sql: #70b7c6;
+  --file-icon-typescript: #72a7e2;
+  --file-icon-css: #a18ddd;
+  --file-icon-html: #df8b70;
+  --file-icon-toml: #c5a47c;
+  --file-icon-file: #8e9eb0;
+  --file-icon-folder: #91a3b8;
+  --file-icon-document-fill: #151d28;
+  --file-icon-folder-fill: #182230;
+  --file-icon-test: #e5534b;
+  --file-icon-test-edge: #0d1117;
+  --file-icon-test-mark: #0d1117;
+
   --term-bg: oklch(0.145 0.005 260); /* 比壳层深两档，终端仍是视觉重心（按 brand-spec 对齐） */
   /* 终端暗色组（原 :root 固定深色组移入；xterm 配色常量与之对齐，terminal/theme.ts） */
   --term-fg: color-mix(in oklch, white 92%, var(--ink));
@@ -99,6 +181,45 @@
 
   /* 编辑器光标：深底墨色不可见（CM 缺省黑），用户指定琥珀色 rgb(255,204,2) 的精确 oklch 等价（≈12:1 对比度） */
   --editor-caret: oklch(0.8652 0.1766 90.35);
+  /* 当前 #0F1113 与 Material #0F111A 的 OKLCH 50% 中值；仅编辑器局部试验。 */
+  --editor-bg: #0f1116;
+
+  /* Material Deep Ocean（.icls GO_* / DEFAULT_*）：词法与语义层共用同一色板。 */
+  --syntax-text: #c3d3de;
+  --syntax-keyword: #c792ea;
+  --syntax-control: #89ddff;
+  --syntax-constant: #f78c6c;
+  --syntax-string: #c3e88d;
+  --syntax-number: #f78c6c;
+  --syntax-comment: #717cb4;
+  --syntax-type: #c3e88d;
+  --syntax-class: #ffcb6b;
+  --syntax-namespace: #ffcb6b;
+  --syntax-function: #82aaff;
+  --syntax-property: #eeffff;
+  --syntax-local: #eeffe3;
+  --syntax-parameter: #f78c6c;
+  --syntax-operator: #89ddff;
+
+  /* LSP 类别到 GO_* / DEFAULT_* 的映射；字体样式仅深色启用 Material 配置。 */
+  --sem-funcDecl: var(--syntax-function);
+  --sem-funcDecl-style: italic;
+  --sem-methodDecl: var(--syntax-function);
+  --sem-methodDecl-style: italic;
+  --sem-funcCall: var(--syntax-function);
+  --sem-methodCall: var(--syntax-function);
+  --sem-type: var(--syntax-type);
+  --sem-interfaceType: var(--syntax-type);
+  --sem-interfaceType-style: italic;
+  --sem-builtinType: var(--syntax-type);
+  --sem-field: var(--syntax-property);
+  --sem-param: var(--syntax-parameter);
+  --sem-paramDecl: var(--syntax-parameter);
+  --sem-const: var(--syntax-constant);
+  --sem-constDecl: var(--syntax-constant);
+  --sem-namespace: var(--syntax-namespace);
+  --sem-variable: var(--syntax-local);
+  --sem-variable-style: normal;
 }
 
 /* 侧栏比内容区再深一档（VS Code 式层级），与终端区分（派生自 --bg，非新色相字面量） */

@@ -61,15 +61,14 @@ type PromptOutcome struct {
 //
 // 五个端口均在本包定义、由外部实现注入。签名以 design.md D1/D9 为准。
 
-// DiffAnnotationRecord 为 DiffReviewRepository 返回的活动批注行（domain 拥有，与 store 行同形）。
-// ref/untracked 为来源元组；revision 为版本比对唯一依据；created_at/updated_at 秒级 Unix。
+// DiffAnnotationRecord 为 DiffReviewRepository 返回的活动批注行（domain 拥有）。
+// 身份 = (task_id, path, side) + 行范围 + 快照窗口（docs/review-centric-refactor-contract.md §3，
+// 不含 ref/untracked 维度）；revision 为版本比对唯一依据；created_at/updated_at 秒级 Unix。
 type DiffAnnotationRecord struct {
 	ID                string
 	TaskID            string
 	Path              string
 	Side              string
-	Ref               string
-	Untracked         bool
 	StartLine         int
 	EndLine           int
 	SnapshotStartLine int
@@ -86,6 +85,7 @@ type DiffReviewSubmissionRecord struct {
 	Seq             int64
 	ID              string
 	TaskID          string
+	Kind            string // review|commit|human_ops（契约 §5.4）
 	Status          string
 	TargetSessionID string
 	MessageID       string
@@ -104,8 +104,6 @@ type DiffReviewSubmissionItemRecord struct {
 	AnnotationRevision int
 	Path               string
 	Side               string
-	Ref                string
-	Untracked          bool
 	StartLine          int
 	EndLine            int
 	SnapshotStartLine  int
@@ -119,8 +117,6 @@ type CreateDiffAnnotationInput struct {
 	TaskID            string
 	Path              string
 	Side              string
-	Ref               string
-	Untracked         bool
 	StartLine         int
 	EndLine           int
 	SnapshotStartLine int
@@ -134,6 +130,17 @@ type CreateDiffAnnotationInput struct {
 type CreateDiffReviewSubmissionInput struct {
 	Submission DiffReviewSubmissionRecord
 	Items      []DiffReviewSubmissionItemRecord
+	// Ops 为入队时刻的人类改动快照（契约 §5.4），与 Items 同事务落库。
+	Ops []DiffReviewSubmissionOpRecord
+}
+
+// DiffReviewSubmissionOpRecord 为提交内固化的人类改动快照条目（契约 §5.2 diff_review_submission_ops）。
+type DiffReviewSubmissionOpRecord struct {
+	Path        string
+	OpType      string
+	DiscardMode string
+	OpRevision  int64
+	Diffstat    string
 }
 
 // CommentUpdateResult 表达编辑评论写入的三态结果（domain 拥有，与 store 三态同义）。
@@ -190,6 +197,14 @@ type DiffReviewRepository interface {
 	DeleteDiffReviewSubmission(ctx context.Context, id string) (bool, error)
 
 	ConvergeDiffReviewOnStartup(ctx context.Context) (int64, error)
+
+	// 人类改动记账（契约 §5.2）：FoldDiffHumanEdit 单事务按折叠规则写入；DeleteDiffHumanOps paths 为空 = 清空全部。
+	ListDiffHumanOps(ctx context.Context, taskID string) ([]DiffHumanOpRecord, error)
+	// FoldDiffHumanEdit 在单事务内读-改-写：fold 接收当前行并返回下一状态（keep=false 删除行）。
+	FoldDiffHumanEdit(ctx context.Context, taskID, path string, fold func(cur DiffHumanOpRecord, found bool) (next DiffHumanOpRecord, keep bool, err error)) error
+	DeleteDiffHumanOps(ctx context.Context, taskID string, paths []string) error
+	// ListDiffReviewInFlightOps 返回在途（queued/sending）提交内的人类改动快照（human_ops 无待同步时判定「同步进行中」）。
+	ListDiffReviewInFlightOps(ctx context.Context, taskID string) ([]DiffReviewSubmissionOpRecord, error)
 }
 
 // PromptPort 表达异步投递 prompt 到任务 agent 会话的能力（design.md D1/D9，adapter 在 task 层）。
@@ -201,13 +216,10 @@ type PromptPort interface {
 	PromptAsync(ctx context.Context, taskID, sessionID, messageID, text string, files []string) PromptOutcome
 }
 
-// DiffSource 表达单个 diff 来源的内容读取请求（design.md D9，GitDiff 核心 helper 的能力面）。
-// 字段对齐 GitDiffDTO 八字段契约（specs/git-operations「文件 diff 查看」）。
+// DiffSource 表达单个批注锚点路径的内容读取请求（任务视图语义，docs/review-centric-refactor-contract.md §3）。
 // adapter 在 task 层，经 gitDiffLocked 已持锁核心 helper 实现（禁止递归加锁）。
 type DiffSource struct {
-	Ref       string
-	Path      string
-	Untracked bool
+	Path string
 }
 
 // DiffSourceResult 为 DiffSourcePort.Read 的返回（GitDiffDTO 八字段投影，domain 拥有）。

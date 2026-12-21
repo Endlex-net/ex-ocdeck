@@ -124,8 +124,6 @@ func (r *fakeDiffReviewRepo) CreateDiffAnnotation(ctx context.Context, in diffre
 		TaskID:            in.TaskID,
 		Path:              in.Path,
 		Side:              in.Side,
-		Ref:               in.Ref,
-		Untracked:         in.Untracked,
 		StartLine:         in.StartLine,
 		EndLine:           in.EndLine,
 		SnapshotStartLine: in.SnapshotStartLine,
@@ -181,6 +179,20 @@ func (r *fakeDiffReviewRepo) DeleteDiffAnnotation(ctx context.Context, id string
 	}
 	delete(r.annotations, id)
 	return 1, nil
+}
+
+func (r *fakeDiffReviewRepo) ListDiffHumanOps(context.Context, string) ([]diffreview.DiffHumanOpRecord, error) {
+	return nil, nil
+}
+
+func (r *fakeDiffReviewRepo) FoldDiffHumanEdit(context.Context, string, string, func(diffreview.DiffHumanOpRecord, bool) (diffreview.DiffHumanOpRecord, bool, error)) error {
+	return nil
+}
+
+func (r *fakeDiffReviewRepo) DeleteDiffHumanOps(context.Context, string, []string) error { return nil }
+
+func (r *fakeDiffReviewRepo) ListDiffReviewInFlightOps(context.Context, string) ([]diffreview.DiffReviewSubmissionOpRecord, error) {
+	return nil, nil
 }
 
 func (r *fakeDiffReviewRepo) CreateDiffReviewSubmission(ctx context.Context, in diffreview.CreateDiffReviewSubmissionInput) (diffreview.DiffReviewSubmissionRecord, error) {
@@ -317,7 +329,7 @@ func (p *fakeFileEditPort) ReadRaw(ctx context.Context, taskID, path string) (di
 	return diffreview.FileEditRawFile{Exists: false}, nil
 }
 
-func (p *fakeFileEditPort) Write(ctx context.Context, taskID string, req diffreview.FileEditWriteRequest) (diffreview.FileEditWriteResult, error) {
+func (p *fakeFileEditPort) Write(ctx context.Context, taskID string, req diffreview.FileEditWriteRequest, _ diffreview.HumanEditRecorder) (diffreview.FileEditWriteResult, error) {
 	p.writes++
 	if p.writeFn != nil {
 		return p.writeFn(ctx, taskID, req)
@@ -415,7 +427,7 @@ func errMsgOf(t *testing.T, body string) string {
 // validAnnotationBody 合法创建批注请求（snapshot "hello"=1 逻辑行）。
 func validAnnotationBody(comment string) string {
 	b, _ := json.Marshal(createAnnotationReq{
-		Path: "a.go", Side: "new", Untracked: false,
+		Path: "a.go", Side: "new",
 		StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1,
 		Snapshot: "hello", Comment: comment,
 	})
@@ -884,7 +896,7 @@ func TestAnnotationCreateAndList_WireShape(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &raw); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"id", "path", "side", "ref", "untracked", "startLine", "endLine",
+	want := []string{"id", "path", "side", "startLine", "endLine",
 		"snapshotStartLine", "snapshotLineCount", "snapshot", "comment", "revision", "stale",
 		"createdAt", "updatedAt"}
 	if len(raw) != len(want) {
@@ -908,9 +920,6 @@ func TestAnnotationCreateAndList_WireShape(t *testing.T) {
 		t.Fatalf("list annotations len = %d, want 1", len(list.Annotations))
 	}
 	got := list.Annotations[0]
-	if got.Untracked {
-		t.Fatalf("list annotations[0].untracked = true, want false (default from POST body)")
-	}
 	if got.Snapshot != "hello" || got.Comment != "fix this" {
 		t.Fatalf("list annotations[0] = %+v, want snapshot/comment echoed from POST body", got)
 	}
@@ -988,7 +997,7 @@ func TestSubmissionCreateAndPartitions_WireShape(t *testing.T) {
 	if err := json.Unmarshal(itemBytes, &rawItem); err != nil {
 		t.Fatal(err)
 	}
-	wantItem := []string{"annotationId", "path", "side", "ref", "untracked", "startLine",
+	wantItem := []string{"annotationId", "path", "side", "startLine",
 		"endLine", "snapshotStartLine", "snapshot", "comment"}
 	if len(rawItem) != len(wantItem) {
 		t.Fatalf("item keys = %v, want exactly %v", keysOf(rawItem), wantItem)

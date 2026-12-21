@@ -211,15 +211,34 @@ type fakeFileEditPort struct {
 	writeErr    error
 	writeReq    FileEditWriteRequest
 	writeResult FileEditWriteResult
+	// pre/post 为模拟的写前/写后字节；renameErr 模拟 rename 失败（记账须回滚）。
+	pre, post []byte
+	renameErr error
 }
 
 func (f *fakeFileEditPort) ReadRaw(ctx context.Context, taskID, path string) (FileEditRawFile, error) {
 	return f.rawResult, f.rawErr
 }
 
-func (f *fakeFileEditPort) Write(ctx context.Context, taskID string, req FileEditWriteRequest) (FileEditWriteResult, error) {
+// Write 模拟 adapter 语义：记账在写盘前调用；rename 失败时回滚记账。
+func (f *fakeFileEditPort) Write(ctx context.Context, taskID string, req FileEditWriteRequest, record HumanEditRecorder) (FileEditWriteResult, error) {
 	f.writeReq = req
-	return f.writeResult, f.writeErr
+	if f.writeErr != nil {
+		return FileEditWriteResult{}, f.writeErr
+	}
+	if record != nil {
+		rollback, err := record(ctx, f.pre, f.post, SHA256Hex(f.post))
+		if err != nil {
+			return FileEditWriteResult{}, err
+		}
+		if f.renameErr != nil {
+			if rbErr := rollback(); rbErr != nil {
+				return FileEditWriteResult{}, rbErr
+			}
+			return FileEditWriteResult{}, f.renameErr
+		}
+	}
+	return f.writeResult, nil
 }
 
 func TestFileEditService_ReadFile_ReasonCodes(t *testing.T) {
@@ -278,7 +297,7 @@ func TestFileEditService_ReadFile_ReasonCodes(t *testing.T) {
 	}
 	for _, c := range cases {
 		port := &fakeFileEditPort{rawResult: c.raw, rawErr: c.rawErr}
-		svc := New(Options{FileEdit: port})
+		svc := New(Options{FileEdit: port, Repo: newMockRepo()})
 		res, err := svc.ReadFile(context.Background(), "t1", "f.txt")
 		if err != nil {
 			t.Fatalf("%s: unexpected err: %v", c.name, err)
@@ -421,7 +440,7 @@ func TestFileEditService_WriteFile_ValidationErrors(t *testing.T) {
 		},
 	}
 	for _, c := range cases {
-		svc := New(Options{FileEdit: port})
+		svc := New(Options{FileEdit: port, Repo: newMockRepo()})
 		_, err := svc.WriteFile(context.Background(), "t1", c.req)
 		if err == nil {
 			t.Fatalf("%s: expected error, got nil", c.name)
@@ -442,7 +461,7 @@ func TestFileEditService_WriteFile_ValidationErrors(t *testing.T) {
 
 func TestFileEditService_WriteFile_Valid_DelegatesToPort(t *testing.T) {
 	port := &fakeFileEditPort{writeResult: FileEditWriteResult{BaseHash: strings.Repeat("b", 64)}}
-	svc := New(Options{FileEdit: port})
+	svc := New(Options{FileEdit: port, Repo: newMockRepo()})
 	req := FileEditWriteRequest{
 		Path:       "f.txt",
 		Content:    "hello\n",

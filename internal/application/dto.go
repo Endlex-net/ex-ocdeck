@@ -187,23 +187,32 @@ type ProjectTaskSummary struct {
 	RuntimeInstanceID string
 }
 
-// GitFileDTO 单文件状态（design.md §21 git/status，与 internal/api/git.go gitFileDTO 字段一致）。
+// GitFileDTO 单文件变更条目（docs/review-centric-refactor-contract.md §2.4.1）：每路径唯一一行。
+// CommittedAhead 仅 task 视图有意义（HEAD blob 与 merge-base blob 不同）。
 type GitFileDTO struct {
-	Path      string `json:"path"`
-	X         string `json:"x"`
-	Y         string `json:"y"`
-	Staged    bool   `json:"staged"`
-	Unstaged  bool   `json:"unstaged"`
-	Untracked bool   `json:"untracked"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-	IsBinary  bool   `json:"isBinary"`
+	Path           string `json:"path"`
+	Additions      int    `json:"additions"`
+	Deletions      int    `json:"deletions"`
+	IsBinary       bool   `json:"isBinary"`
+	ReviewState    string `json:"reviewState"`
+	CommittedAhead bool   `json:"committedAhead"`
+}
+
+// GitDiscardDTO 单文件撤销结果（契约 §4 / §2.4.1）：mode 为 restore|delete。
+type GitDiscardDTO struct {
+	Mode               string `json:"mode"`
+	ClearedAnnotations int    `json:"clearedAnnotations"`
 }
 
 // GitStatusDTO status 响应（含当前分支，design.md §21 git/status）。
+// MasterAvailable 为仓库是否存在 master 类基线（origin/master→master→origin/main→main 任一可解析）；
+// MasterRef/MasterShortOid 为实际解析到的基线短名与 7 位短 OID，不可用时为空串（M1.2）。
 type GitStatusDTO struct {
-	Branch string       `json:"branch"`
-	Files  []GitFileDTO `json:"files"`
+	Branch          string       `json:"branch"`
+	MasterAvailable bool         `json:"masterAvailable"`
+	MasterRef       string       `json:"masterRef"`
+	MasterShortOID  string       `json:"masterShortOid"`
+	Files           []GitFileDTO `json:"files"`
 }
 
 // GitDiffDTO diff 响应（单文件两侧版本内容，design.md §21 git/diff、codemirror-git-diff design D1）。
@@ -225,21 +234,17 @@ type GitDiffDTO struct {
 	// OldTruncated/NewTruncated 为单侧截断标志（F9 stale 逐侧判定用，内部字段，不参与 JSON 输出）。
 	OldTruncated bool `json:"-"`
 	NewTruncated bool `json:"-"`
+	// Fingerprint 为当前视图指纹（diff reviewed 契约 §1.2）；ReviewState 为派生状态（§1.3）。
+	Fingerprint string `json:"fingerprint"`
+	ReviewState string `json:"reviewState"`
 }
 
-// GitBranchDiffFileEntry 分支对比（three-dot）文件列表单条目（git-page-enhancements D2/D3），
-// json tag 风格与 GitFileDTO 一致。字段为 numstat 统计：二进制条目增删行数恒 0 且 IsBinary=true。
-type GitBranchDiffFileEntry struct {
-	Path      string `json:"path"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-	IsBinary  bool   `json:"isBinary"`
+// GitFileEntry 浏览模式文件路径条目（契约 §2.3）：仅路径，不携带审阅语义。
+type GitFileEntry struct {
+	Path string `json:"path"`
 }
 
-// GitBranchDiffFilesDTO 分支对比文件列表响应（git-page-enhancements D2）。
-// BaseRef 写入用户输入的原始 base 值（不规范化改写）；MUST NOT 含任何 OID 字段
-//（OID 仅为服务端内部值，不暴露给前端）。
-type GitBranchDiffFilesDTO struct {
-	BaseRef string                   `json:"baseRef"`
-	Files   []GitBranchDiffFileEntry `json:"files"`
+// GitFilesDTO 浏览模式文件列表响应（契约 §2.3）：已跟踪与未跟踪非忽略文件，排序，前端自行建树。
+type GitFilesDTO struct {
+	Files []GitFileEntry `json:"files"`
 }

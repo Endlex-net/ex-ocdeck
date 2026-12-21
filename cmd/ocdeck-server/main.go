@@ -37,11 +37,13 @@ import (
 	"ocdeck/internal/infrastructure/branchprefix"
 	"ocdeck/internal/infrastructure/eventbus"
 	"ocdeck/internal/infrastructure/lifecycle"
+	"ocdeck/internal/infrastructure/lsp"
 	"ocdeck/internal/infrastructure/notify"
 	"ocdeck/internal/infrastructure/opencode"
 	"ocdeck/internal/infrastructure/opencode2"
 	"ocdeck/internal/infrastructure/palette"
 	"ocdeck/internal/infrastructure/process"
+	"ocdeck/internal/infrastructure/reviewignore"
 	sqlite "ocdeck/internal/infrastructure/sqlite"
 	"ocdeck/internal/infrastructure/store"
 	uploads "ocdeck/internal/infrastructure/uploads"
@@ -161,6 +163,9 @@ func run() error {
 	// 缺省 ocdeck 并记日志（不拒绝启动），无需 err 处理；单实例同时注入创建路径与 API 层。
 	prefixStore := branchprefix.LoadStore(cfg.DataDir)
 
+	// 全局文件屏蔽规则 Store（契约 §2.5 扩展，与项目级规则取并集）。损坏降级为空规则并记日志。
+	reviewIgnoreStore := reviewignore.LoadStore(cfg.DataDir)
+
 	// TaskManager 构造（design.md §18）。
 	adapter := task.NewStoreAdapter(db)
 	// P1.4.4/P1.4.5 wiring：sqlite adapter 实现 application ports（TaskRepository +
@@ -214,6 +219,7 @@ func run() error {
 		Publish:            bus,                                // idle-reminder-user-activity：用户活动上报经同一 bus 发布 task.user_activity
 		UploadCoordination: uploadOrch.Coordination(),          // terminal-file-paste-drop 2.5：离开 active 的提交入协调锁
 		BranchPrefix:       prefixStore.Prefix,                 // task-info-editable D4/D5：创建路径前缀快照
+		ReviewIgnoreGlobal: reviewIgnoreStore.Patterns,         // 全局屏蔽规则快照（与项目级取并集）
 	})
 	// 注入 Manager 生命周期 context（design.md §4：SSE/退出监视挂进程 ctx，非 HTTP request ctx）。
 	tm.SetLifecycleCtx(ctx)
@@ -340,7 +346,7 @@ func run() error {
 		return migrationImportGate(ctx, tm, func() error {
 			return diffReviewStartupGate(ctx, tm, func() error {
 				return permissionModeStartupGate(ctx, tm, func() error {
-					return serveAndShutdown(ctx, tm, cfg, db, bus, aiStore, wd, diffSvc, uploadOrch, uploadConns, prefixStore, healthTracker)
+					return serveAndShutdown(ctx, tm, cfg, db, bus, aiStore, wd, diffSvc, uploadOrch, uploadConns, prefixStore, reviewIgnoreStore, healthTracker)
 				})
 			})
 		})
@@ -396,7 +402,7 @@ func (s *supStoreSeam) GetTaskLastPort(ctx context.Context, taskID string) (int,
 // 上传编排启动（扫描/订阅/清理器）→ Reconcile（失败 fail-closed 拒绝开放 HTTP）→
 // 后台周期重试 → API 装配与阻塞服务 → 关停序列。
 // diffSvc 注入 API 层（diff-review-workbench D8 路由），须在 RebuildRoutes 前生效。
-func serveAndShutdown(ctx context.Context, tm *task.Manager, cfg *config.Config, db *store.DB, bus *eventbus.Bus, aiStore *ai.Store, wd *process.WatchdogManager, diffSvc *diffreview.Service, uploadOrch *appuploads.Orchestrator, uploadConns *currentConnPort, prefixStore *branchprefix.Store, healthTracker *appagent.HealthTracker) error {
+func serveAndShutdown(ctx context.Context, tm *task.Manager, cfg *config.Config, db *store.DB, bus *eventbus.Bus, aiStore *ai.Store, wd *process.WatchdogManager, diffSvc *diffreview.Service, uploadOrch *appuploads.Orchestrator, uploadConns *currentConnPort, prefixStore *branchprefix.Store, reviewIgnoreStore *reviewignore.Store, healthTracker *appagent.HealthTracker) error {
 	// 受管上传启动序列（terminal-file-paste-drop 2.4）：启动恢复扫描（失败记日志，
 	// 不阻断启动——遗留产物按孤儿规则由周期清理收敛）→ 订阅 task.deleted 与周期清理。
 	// 先扫描后订阅：订阅起点覆盖 Reconcile 期间的删除事件。Reconcile 失败提前返回时
@@ -405,6 +411,10 @@ func serveAndShutdown(ctx context.Context, tm *task.Manager, cfg *config.Config,
 		log.Printf("warning: uploads startup scan: %v (deferred to periodic cleanup)", err)
 	}
 	uploadOrch.Start(ctx)
+	// gopls 语义 token 旁路：订阅 task 生命周期释放进程；退出时全量收割（defer 晚于 shutdownRuntime）。
+	lspSvc := lsp.New()
+	lspSvc.Start(ctx, bus)
+	defer lspSvc.Stop(context.WithoutCancel(ctx))
 
 	// 启动 reconciliation（design.md §5/§10，HTTP 就绪前完成对账）。
 	// Reconcile 失败 MUST 拒绝开放 HTTP（fail-closed）：状态不确定时开放管理面会让用户操作
@@ -442,6 +452,8 @@ func serveAndShutdown(ctx context.Context, tm *task.Manager, cfg *config.Config,
 	// P1.6.5：消费侧注入同一 bus（经 eventSubscriberAdapter 适配 api.EventSubscriber；
 	// SSE 端点消费在 Phase 2 建立），须在 RebuildRoutes 前生效。
 	srv.SetEventSubscriber(eventSubscriberAdapter{bus})
+	// gopls 语义 token / hover 旁路（fail-open：未就绪或探测失败端点返回 unavailable）。
+	srv.SetLSPService(lspSvc)
 	// AI 配置 Store 注入 API 层（design.md D7 wiring）：单实例同时供给命名链。
 	// 沿用 SetTaskBackend 位置模式，须在 RebuildRoutes 前生效。
 	srv.SetAIConfigStore(aiStore)
@@ -476,6 +488,7 @@ func serveAndShutdown(ctx context.Context, tm *task.Manager, cfg *config.Config,
 	// task-info-editable D4：分支前缀配置注入 API 层（GET/PUT /config/branch-prefix），
 	// 与创建路径共用 run() 装配的同一 Store 实例（保存后新任务立即可见）。
 	srv.SetBranchPrefixStore(prefixStore)
+	srv.SetReviewIgnoreStore(reviewIgnoreStore)
 
 	srv.RebuildRoutes()
 	if wd != nil {
@@ -489,6 +502,8 @@ func serveAndShutdown(ctx context.Context, tm *task.Manager, cfg *config.Config,
 		serveErr = err
 	} else {
 		notifier.Start(ctx)
+		// 进程资源后台采样：随 ctx 取消退出（与 HTTP 同生命周期，不 drain）。
+		srv.StartResourceSampler(ctx)
 		// HTTP 服务阻塞直到 ctx 取消（信号）或监听出错。
 		serveErr = srv.Serve(ctx)
 	}

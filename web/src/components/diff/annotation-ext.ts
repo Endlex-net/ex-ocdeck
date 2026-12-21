@@ -1,4 +1,4 @@
-import { StateEffect, StateField, type Extension } from '@codemirror/state';
+import { StateEffect, StateField, Transaction, type EditorState, type Extension } from '@codemirror/state';
 import {
   Decoration,
   EditorView,
@@ -8,7 +8,7 @@ import {
   gutter,
   type DecorationSet,
 } from '@codemirror/view';
-import { getChunks, getOriginalDoc } from '@codemirror/merge';
+import { getChunks, getOriginalDoc, uncollapseUnchanged } from '@codemirror/merge';
 import type { Annotation, DiffSide } from '../../types';
 
 /* ============================ 批注 CM 扩展（diff-review-workbench tasks 5.2） ============================
@@ -277,72 +277,118 @@ function deletedLineIndex(el: Element): number {
   return 0;
 }
 
+// ---------- 选区批注胶囊：选区完成后浮出，点击才开批注（复制优先，不抢拖选） ----------
+
+/** 选区触发的批注胶囊候选：行范围（1-based 闭区间）+ 锚点形态。 */
+export interface AnnotationPillTrigger extends AnnotationGesture {
+  /** 删除块选区：锚点取原生 DOM 选区（删除块文本不在 CM 文档内）。 */
+  deleted: boolean;
+  /** 鼠标松手 X（胶囊水平落点）；键盘选区为 null。 */
+  clientX: number | null;
+}
+
+/** 选区行范围（1-based 闭区间）；末行恰好落在下一行行首（整行选择）时不计入下一行。 */
+function selectedLines(state: EditorState): { startLine: number; endLine: number } {
+  const sel = state.selection.main;
+  const startLine = state.doc.lineAt(sel.from).number;
+  let endLine = state.doc.lineAt(sel.to).number;
+  if (endLine > startLine && sel.to === state.doc.line(endLine).from) endLine--;
+  return { startLine, endLine };
+}
+
 /** F15：跨编辑器拖拽标记——document 级捕获监听先于目标编辑器的 view.dom mouseup 触发，
- *  标记后目标编辑器跳过本次 mouseup（含其旧选区回退）。 */
+ *  标记后目标编辑器跳过本次 mouseup。 */
 const crossSideMarked = new WeakSet<MouseEvent>();
 
 /**
  * 查看模式批注手势（tasks 5.2，spec「框选段落+点击行双支持」）：
- * - 行号 gutter 点击 → 单行批注（unified 恒 new 侧；并排按编辑器所在侧）；
- * - 普通代码行单击 → 单行批注；拖选（非空选区）→ 行范围批注；
- * - unified 删除行（.cm-deletedLine）→ old 侧：单击单行、拖拽多行范围（块内行序）；
- * - 混合侧选择（删除块 ↔ 普通内容互相拖拽、并排跨编辑器 A 按下 B 释放）→ onCrossSide
- *   拒绝提示，不产生批注（spec「跨侧不创建并提示」）。
+ * - 行号 gutter 点击 → 单行批注直接开卡片（unified 恒 new 侧；并排按编辑器所在侧）；
+ * - 代码行拖选完成 → 发布选区胶囊候选（onPill），点击胶囊才以行范围开批注（复制优先，不抢拖选）；
+ * - 键盘 Shift 扩选非空 → 同样发布候选（不抢焦点）；右键/零宽点击/清空选区/失焦/文档变更 → 收起；
+ * - unified 删除块（.cm-deletedBlock）不在 CM 文档内：用原生 DOM 选区判定，块内选区 → old 侧范围，
+ *   与普通内容混合 → onCrossSide 拒绝（spec「跨侧不创建并提示」）；删除块不拦截 mousedown，原生可选可复制。
  *
  * 注意：EditorView.domEventHandlers 挂在 contentDOM 上，gutter 在其之外、删除块是
  * DeletionWidget（ignoreEvent 吞掉事件）——这两类事件永远到不了编辑器级 handler。
- * 因此手势统一用 view.dom 捕获阶段监听（ViewPlugin）+ 拖拽起点跟踪；
- * 跨编辑器释放经 ownerDocument 级监听协调（F15：CM 自身也把拖选 mouseup 挂在 ownerDocument）。
+ * 因此手势统一用 view.dom 捕获阶段监听（ViewPlugin）；跨编辑器释放经 ownerDocument 级监听协调（F15）。
  */
 export function annotationGestures(opts: {
   unified: boolean;
   side: DiffSide;
   onGesture: (g: AnnotationGesture) => void;
+  /** 选区胶囊候选发布（新按下时全局收起由 null 表达）。 */
+  onPill: (t: AnnotationPillTrigger | null) => void;
+  /** 本编辑器自身的胶囊收起（失焦/选区清空/文档变更/销毁）：不得清掉其他编辑器的胶囊。 */
+  onPillDismiss: () => void;
   /** 混合侧选区拒绝提示（不产生批注）。 */
   onCrossSide?: () => void;
 }): Extension {
   const captureGestures = ViewPlugin.define((view) => {
-    /** 拖拽起点：old=删除块内按下（记旧侧行号）；内容侧按下记行号（无则 null 回退选区）。 */
-    let dragStart: { kind: 'old' | 'content'; line: number | null } | null = null;
-    /** F14：mousedown 已触发批注（行号单击）的序列，mouseup 不再回退旧选区。 */
+    /** 本编辑器内左键起手于真实行的拖选进行中（跨编辑器释放由 document 级监听收尾）。 */
+    let dragging = false;
+    /** F14：mousedown 已触发批注（行号单击）的序列，mouseup 不再发布胶囊。 */
     let firedOnDown = false;
+    let pendingFrame = 0;
+    let alive = true;
     const contentSide: DiffSide = opts.unified ? 'new' : opts.side;
 
     const fire = (side: DiffSide, startLine: number, endLine: number) =>
       opts.onGesture({ side, startLine, endLine });
-
-    const deletedLineOf = (target: HTMLElement): { el: Element; line: number } | null => {
-      const el = target.closest('.cm-deletedLine');
-      if (!el) return null;
-      const line = oldLineForDeleted(view, el);
-      return line === null ? null : { el, line };
+    const publish = (t: AnnotationPillTrigger | null) => {
+      if (alive) opts.onPill(t);
+    };
+    const dismissOwn = () => {
+      if (alive) opts.onPillDismiss();
+    };
+    const contentTrigger = (clientX: number | null): AnnotationPillTrigger | null => {
+      if (view.state.selection.main.empty) return null;
+      return { side: contentSide, ...selectedLines(view.state), deleted: false, clientX };
     };
 
-    /** 指针所在内容行行号（DOM 反推，选区在 jsdom/怪异指针路径下不可靠时的主依据）。 */
-    const contentLineOf = (target: HTMLElement): number | null => {
-      const lineEl = target.closest('.cm-line');
-      if (!lineEl) return null;
-      try {
-        return view.state.doc.lineAt(view.posAtDOM(lineEl, 0)).number;
-      } catch {
-        return null; // 目标不在文档内（装饰/widget）
+    /** 原生 DOM 节点所属删除块行（unified）：块元素 + 旧侧行号。 */
+    const deletedAt = (node: Node): { chunk: Element; line: number } | null => {
+      const el = node instanceof Element ? node : node.parentElement;
+      const row = el?.closest('.cm-deletedLine');
+      const chunk = el?.closest('.cm-deletedChunk');
+      if (!row || !chunk) return null;
+      const line = oldLineForDeleted(view, row);
+      return line === null ? null : { chunk, line };
+    };
+
+    /** 拖选完成的候选：删除块两端由原生选区判定（同块 → old 侧范围；与普通内容混合 → 拒绝）。 */
+    const pointerTrigger = (clientX: number | null): AnnotationPillTrigger | null => {
+      if (opts.unified) {
+        const sel = view.dom.ownerDocument.getSelection();
+        const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+        const a = range ? deletedAt(range.startContainer) : null;
+        const b = range ? deletedAt(range.endContainer) : null;
+        if (a || b) {
+          if (range?.collapsed) return null; // 删除行零宽点击：不出现
+          if (a && b && a.chunk === b.chunk) {
+            return {
+              side: 'old',
+              startLine: Math.min(a.line, b.line),
+              endLine: Math.max(a.line, b.line),
+              deleted: true,
+              clientX,
+            };
+          }
+          opts.onCrossSide?.();
+          return null;
+        }
       }
+      return contentTrigger(clientX);
     };
 
     const onMouseDown = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      dragStart = null;
+      if (event.button !== 0) return; // 右键/中键不改动选区与胶囊（右键菜单复制保留选区）
+      dragging = false;
       firedOnDown = false;
-      if (!target) return;
-      if (target.closest('.cm-annotationGutter')) return; // 标记 gutter 自有定位逻辑
-      if (opts.unified) {
-        const del = deletedLineOf(target);
-        if (del) {
-          dragStart = { kind: 'old', line: del.line };
-          event.preventDefault(); // 删除块是 widget，阻止其内文本选择
-          return;
-        }
-      }
+      publish(null); // 新一次按下：收起既有胶囊
+      // Cmd/Meta 按下属于符号导航手势（symbol-nav）：不起行号单击与拖选批注
+      if (event.metaKey) return;
+      const target = event.target as HTMLElement | null;
+      if (!target || target.closest('.cm-annotationGutter')) return; // 标记 gutter 自有定位逻辑
       const gutterEl = target.closest('.cm-lineNumbers .cm-gutterElement');
       if (gutterEl) {
         // 行号元素文本即行号（默认 formatNumber=String），不依赖布局几何（jsdom 友好）
@@ -354,65 +400,33 @@ export function annotationGestures(opts: {
         }
         return;
       }
-      if (target.closest('.cm-content')) {
-        dragStart = { kind: 'content', line: contentLineOf(target) };
-      }
+      // 起手须落在真实行（代码行或删除行）；对齐空白/间隙 widget 按下不参与拖选批注
+      dragging = !!target.closest('.cm-line, .cm-deletedLine');
     };
 
     const onMouseUp = (event: MouseEvent) => {
-      if (crossSideMarked.has(event)) return; // F15：已被起点编辑器的 document 级监听判为跨侧
-      const start = dragStart;
-      dragStart = null;
+      if (event.button !== 0 || crossSideMarked.has(event)) return; // F15：已被起点编辑器判为跨侧
+      const started = dragging;
       const fired = firedOnDown;
+      dragging = false;
       firedOnDown = false;
-      const target = event.target as HTMLElement | null;
-      if (!target) return;
-      const upDel = opts.unified ? deletedLineOf(target) : null;
-      if (start?.kind === 'old' && start.line !== null) {
-        // 旧侧起手：落在删除块 → 单行或范围；落在普通内容 → 混合侧拒绝
-        if (upDel) {
-          fire('old', Math.min(start.line, upDel.line), Math.max(start.line, upDel.line));
-        } else if (target.closest('.cm-content')) {
-          opts.onCrossSide?.();
-        }
-        return;
-      }
-      if (upDel) {
-        // 内容侧起手（或无起手）落在删除块 → 混合侧拒绝
-        if (start?.kind === 'content') opts.onCrossSide?.();
-        return;
-      }
-      // F14：mousedown 已开批注的序列、gutter/标记等已明确处理的目标——不回退旧选区
-      if (fired) return;
-      if (target.closest('.cm-gutters')) return;
-      // F16：合法目标白名单——mouseup 必须落在真实内容行才允许回退/指针映射；
-      // .cm-mergeSpacer/.cm-gap/.cm-collapsedLines 等非行 widget 一律不产生批注（不再枚举黑名单）
-      if (!target.closest('.cm-line')) return;
-      // 内容侧：按下/抬起行号都可得时以指针真实路径为准（单击=同行单行，跨行=范围）
-      if (start?.kind === 'content') {
-        if (start.line === null) return; // 在非行内容（对齐空白/间隙 widget）按下 → 不回退
-        const upLine = contentLineOf(target);
-        if (upLine !== null) {
-          fire(contentSide, Math.min(start.line, upLine), Math.max(start.line, upLine));
-        }
-        return; // 抬起行不可判定 → 不回退
-      }
-      // 无 mousedown 起手（键盘/程序化选区）且落在真实行 → 回退到 CM 选区
-      const sel = view.state.selection.main;
-      if (!sel.empty) {
-        const from = view.state.doc.lineAt(sel.from);
-        const to = view.state.doc.lineAt(sel.to);
-        fire(contentSide, from.number, to.number);
-      }
+      if (!started || fired) return;
+      const x = event.clientX;
+      // 下一帧读取：CM 的 document 级 mouseup（MouseSelection.up）可能在本监听之后折叠点击选区，
+      // 须等其处理完再以最终选区为准（microtask 在原生监听器之间即会执行，不够晚）
+      cancelAnimationFrame(pendingFrame);
+      pendingFrame = requestAnimationFrame(() => {
+        pendingFrame = 0;
+        publish(pointerTrigger(x));
+      });
     };
 
     /** F15：document 级 mouseup——释放在本编辑器之外时收尾：落在另一编辑器 = 跨侧拒绝并标记事件。 */
     const onDocMouseUp = (event: MouseEvent) => {
-      if (!dragStart) return; // 无进行中拖拽
+      if (!dragging) return;
       const target = event.target as HTMLElement | null;
       if (target && view.dom.contains(target)) return; // 本编辑器释放，由 onMouseUp 处理
-      dragStart = null;
-      firedOnDown = false;
+      dragging = false;
       if (target?.closest('.cm-editor')) {
         crossSideMarked.add(event);
         opts.onCrossSide?.();
@@ -423,8 +437,34 @@ export function annotationGestures(opts: {
     view.dom.addEventListener('mousedown', onMouseDown, true);
     view.dom.addEventListener('mouseup', onMouseUp, true);
     doc.addEventListener('mouseup', onDocMouseUp, true);
+
     return {
+      update(u) {
+        if (u.docChanged || u.transactions.some((tr) => tr.effects.some((e) => e.is(uncollapseUnchanged)))) {
+          dismissOwn();
+          return;
+        }
+        if (u.focusChanged && !u.view.hasFocus) {
+          dismissOwn(); // 失焦收起（胶囊点击已 preventDefault，不会触发失焦）
+          return;
+        }
+        if (!u.selectionSet) return;
+        if (u.state.selection.main.empty) {
+          dismissOwn();
+          return;
+        }
+        // 鼠标拖选完成由 mouseup 发布；搜索/程序化等非键盘来源的选区不弹出胶囊
+        if (u.transactions.some((tr) => tr.isUserEvent('select.pointer'))) return;
+        if (u.transactions.some((tr) => tr.annotation(Transaction.userEvent) === 'select')) {
+          publish(contentTrigger(null));
+        } else {
+          dismissOwn();
+        }
+      },
       destroy() {
+        dismissOwn();
+        alive = false;
+        cancelAnimationFrame(pendingFrame);
         view.dom.removeEventListener('mousedown', onMouseDown, true);
         view.dom.removeEventListener('mouseup', onMouseUp, true);
         doc.removeEventListener('mouseup', onDocMouseUp, true);
@@ -432,5 +472,5 @@ export function annotationGestures(opts: {
     };
   });
 
-  return [captureGestures];
+  return captureGestures;
 }

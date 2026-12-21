@@ -15,7 +15,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -186,137 +185,7 @@ func TestReadRefSideContent_GitlinkOIDContent(t *testing.T) {
 	}
 }
 
-// --- ReadIndexSideContent（index 分支）---
-
-func TestReadIndexSideContent_Stage0Content(t *testing.T) {
-	repo := newTestRepo(t)
-	writeFile(t, repo, "a.txt", "index-version\n")
-	runGit(t, repo, "add", "a.txt")
-	// 工作区继续修改：index 侧必须返回暂存版本而非工作区版本。
-	writeFile(t, repo, "a.txt", "worktree-version\n")
-
-	sc, err := ReadIndexSideContent(context.Background(), repo, "a.txt")
-	if err != nil {
-		t.Fatalf("ReadIndexSideContent: %v", err)
-	}
-	if !sc.Exists || sc.Content != "index-version\n" {
-		t.Errorf("index side: got %+v, want staged content", sc)
-	}
-	if sc.Mode != "100644" {
-		t.Errorf("index side mode = %q, want 100644 (from probe record)", sc.Mode)
-	}
-}
-
-func TestReadIndexSideContent_MissingPath(t *testing.T) {
-	repo := newTestRepo(t)
-	sc, err := ReadIndexSideContent(context.Background(), repo, "nope.txt")
-	if err != nil {
-		t.Fatalf("missing path must be normal not-exists, got err=%v", err)
-	}
-	if sc.Exists {
-		t.Errorf("missing path: got %+v, want Exists=false", sc)
-	}
-}
-
-// TestReadIndexSideContent_DirectoryExactMatch 验证记录路径与请求 path 精确相等：
-// :(literal) 目录 path 会返回其下全部子路径记录，必须按不存在处理（design D3 实测契约）。
-func TestReadIndexSideContent_DirectoryExactMatch(t *testing.T) {
-	repo := newTestRepo(t)
-	writeFile(t, repo, "sub/a.txt", "a\n")
-	writeFile(t, repo, "sub/b.txt", "b\n")
-	runGit(t, repo, "add", "sub")
-
-	sc, err := ReadIndexSideContent(context.Background(), repo, "sub")
-	if err != nil {
-		t.Fatalf("directory path: %v", err)
-	}
-	if sc.Exists {
-		t.Errorf("directory path must not exist (records are sub/a.txt etc.), got %+v", sc)
-	}
-	// 子路径正常存在。
-	sc, err = ReadIndexSideContent(context.Background(), repo, "sub/a.txt")
-	if err != nil {
-		t.Fatalf("file in dir: %v", err)
-	}
-	if !sc.Exists || sc.Content != "a\n" {
-		t.Errorf("file in dir: got %+v", sc)
-	}
-}
-
-// TestReadIndexSideContent_UnmergedConflict 验证冲突 stage 组合（无 stage-0、有其他 stage）
-// 返回 ErrUnmergedPath 哨兵。用 update-index --index-info 直接构造 stage 1/2/3 记录
-//（逗号 --cacheinfo 语法不支持 stage 字段）。
-func TestReadIndexSideContent_UnmergedConflict(t *testing.T) {
-	repo := newTestRepo(t)
-	hashObj := func(content string) string {
-		t.Helper()
-		cmd := exec.Command("git", "hash-object", "-w", "--stdin")
-		cmd.Dir = repo
-		cmd.Stdin = strings.NewReader(content)
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("hash-object: %v", err)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	// --index-info 输入格式与 ls-files --stage 相同："<mode> <object> <stage>\t<path>"。
-	stageInfo := strings.Join([]string{
-		"100644 " + hashObj("base\n") + " 1\tf.txt",
-		"100644 " + hashObj("ours\n") + " 2\tf.txt",
-		"100644 " + hashObj("theirs\n") + " 3\tf.txt",
-	}, "\n") + "\n"
-	cmd := exec.Command("git", "update-index", "--index-info")
-	cmd.Dir = repo
-	cmd.Stdin = strings.NewReader(stageInfo)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("update-index --index-info: %v\n%s", err, out)
-	}
-
-	_, err := ReadIndexSideContent(context.Background(), repo, "f.txt")
-	if !errors.Is(err, ErrUnmergedPath) {
-		t.Fatalf("unmerged path: err = %v, want ErrUnmergedPath", err)
-	}
-}
-
-// TestReadIndexSideContent_SymlinkStage0 验证 stage-0 symlink（120000）按存在处理：
-// 内容经 git show <blobOID> 读取（即链接目标文本），mode=120000。
-func TestReadIndexSideContent_SymlinkStage0(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("running as root; symlink permissions may differ")
-	}
-	repo := newTestRepo(t)
-	writeFile(t, repo, "target.txt", "target\n")
-	if err := os.Symlink("target.txt", filepath.Join(repo, "link.txt")); err != nil {
-		t.Skipf("cannot create symlink: %v", err)
-	}
-	runGit(t, repo, "add", "link.txt")
-
-	sc, err := ReadIndexSideContent(context.Background(), repo, "link.txt")
-	if err != nil {
-		t.Fatalf("symlink stage-0 probe: %v", err)
-	}
-	if !sc.Exists || sc.Content != "target.txt" || sc.Mode != "120000" || sc.IsBinary {
-		t.Errorf("symlink stage-0: got %+v, want exists + target text + mode 120000", sc)
-	}
-}
-
-// TestReadIndexSideContent_GitlinkStage0 验证 stage-0 gitlink（160000）按存在处理：
-// 内容直接取记录 OID 文本（无需 git show），mode=160000。
-func TestReadIndexSideContent_GitlinkStage0(t *testing.T) {
-	repo := newTestRepo(t)
-	runGit(t, repo, "update-index", "--add", "--cacheinfo",
-		"160000,1234567890123456789012345678901234567890,subm")
-
-	sc, err := ReadIndexSideContent(context.Background(), repo, "subm")
-	if err != nil {
-		t.Fatalf("gitlink stage-0 probe: %v", err)
-	}
-	if !sc.Exists || sc.Content != "1234567890123456789012345678901234567890" || sc.Mode != "160000" {
-		t.Errorf("gitlink stage-0: got %+v, want exists + OID text + mode 160000", sc)
-	}
-}
-
-// --- literal pathspec 防 magic（探测分支共用语义）---
+// --- literal pathspec 防 magic（ref 分支语义）---
 
 // TestSideContent_LiteralPathspecRejectsMagic 验证 :(literal) 包裹后 magic pathspec
 // 仅匹配字面路径（不存在），不得扩大匹配范围（沿用旧 Diff magic 用例意图）。
@@ -327,21 +196,13 @@ func TestSideContent_LiteralPathspecRejectsMagic(t *testing.T) {
 	runGit(t, repo, "add", "a.txt", "b.txt")
 	runGit(t, repo, "commit", "-qm", "base")
 
-	// ref 分支：literal ":(exclude)a.txt" 不存在，b.txt 不泄漏进结果。
+	// literal ":(exclude)a.txt" 不存在，b.txt 不泄漏进结果。
 	sc, err := ReadRefSideContent(context.Background(), repo, currentRef(t, repo), ":(exclude)a.txt")
 	if err != nil {
 		t.Fatalf("magic path ref branch: %v", err)
 	}
 	if sc.Exists {
 		t.Errorf("magic pathspec must not match in ref branch, got %+v", sc)
-	}
-	// index 分支同语义。
-	sc, err = ReadIndexSideContent(context.Background(), repo, ":(exclude)a.txt")
-	if err != nil {
-		t.Fatalf("magic path index branch: %v", err)
-	}
-	if sc.Exists {
-		t.Errorf("magic pathspec must not match in index branch, got %+v", sc)
 	}
 }
 
@@ -359,13 +220,6 @@ func TestSideContent_ColonPathReadable(t *testing.T) {
 	}
 	if !sc.Exists || sc.Content != "x\n" {
 		t.Errorf("colon path ref branch: got %+v", sc)
-	}
-	sc, err = ReadIndexSideContent(context.Background(), repo, ":colon.txt")
-	if err != nil {
-		t.Fatalf("colon path index branch: %v", err)
-	}
-	if !sc.Exists || sc.Content != "x\n" {
-		t.Errorf("colon path index branch: got %+v", sc)
 	}
 }
 
@@ -791,9 +645,6 @@ func TestReadSideContent_IndexInvariant(t *testing.T) {
 	if _, err := ReadRefSideContent(context.Background(), repo, oid, "tracked.txt"); err != nil {
 		t.Fatalf("ref branch: %v", err)
 	}
-	if _, err := ReadIndexSideContent(context.Background(), repo, "tracked.txt"); err != nil {
-		t.Fatalf("index branch: %v", err)
-	}
 	if _, err := ReadWorktreeSideContent(context.Background(), repo, "new.txt"); err != nil {
 		t.Fatalf("worktree branch: %v", err)
 	}
@@ -836,19 +687,3 @@ func TestReadRefSideContent_OverflowTruncated(t *testing.T) {
 	}
 }
 
-// TestReadIndexSideContent_BinarySniff 验证 index 侧二进制嗅探（git show 输出路径）。
-func TestReadIndexSideContent_BinarySniff(t *testing.T) {
-	repo := newTestRepo(t)
-	if err := os.WriteFile(filepath.Join(repo, "bin.dat"), []byte{0x00, 0x01, 0x02}, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	runGit(t, repo, "add", "bin.dat")
-
-	sc, err := ReadIndexSideContent(context.Background(), repo, "bin.dat")
-	if err != nil {
-		t.Fatalf("binary index side: %v", err)
-	}
-	if !sc.Exists || !sc.IsBinary {
-		t.Errorf("binary index side: got %+v, want Exists+IsBinary", sc)
-	}
-}

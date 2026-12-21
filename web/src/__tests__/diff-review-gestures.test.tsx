@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act, useState } from 'react';
 import { readFileSync } from 'node:fs';
 import { EditorView } from '@codemirror/view';
+import { uncollapseUnchanged } from '@codemirror/merge';
 import DiffViewer from '../components/diff/DiffViewer';
 import { ApiError } from '../api';
 import type {
@@ -27,6 +28,8 @@ function makeDiff(over: Partial<GitDiffResult>): GitDiffResult {
     newMode: '100644',
     isBinary: false,
     truncated: false,
+    fingerprint: 'fp',
+    reviewState: 'unreviewed',
     ...over,
   };
 }
@@ -36,8 +39,6 @@ function makeAnn(over: Partial<Annotation>): Annotation {
     id: 'ann-1',
     path: 'a.ts',
     side: 'new',
-    ref: '',
-    untracked: false,
     startLine: 2,
     endLine: 2,
     snapshotStartLine: 1,
@@ -94,8 +95,6 @@ function renderViewer(over: {
     <DiffViewer
       diff={over.diff ?? makeDiff({})}
       path="a.ts"
-      sourceRef=""
-      untracked={false}
       annotations={over.annotations ?? []}
       agentBusy={over.agentBusy ?? false}
       onCreateAnnotation={over.onCreateAnnotation ?? (async () => {})}
@@ -122,6 +121,72 @@ async function submitDraftWith(container: HTMLElement, comment: string) {
     btn.click();
     await Promise.resolve();
   });
+}
+
+/** 选区批注胶囊（仅在非空选区候选时存在于 DOM；位置依赖布局，jsdom 下保持 visibility:hidden）。 */
+function pillOf(container: HTMLElement) {
+  return container.querySelector<HTMLButtonElement>('.ann-pill');
+}
+
+/**
+ * 胶囊在 mouseup 之后的下一帧发布。vitest jsdom 自带 rAF（setInterval 驱动，负载下相位漂移），
+ * 不能用墙钟 sleep 等待；改为注册一个晚于 mouseup 的 rAF，jsdom 按注册序同帧执行，故其后即已发布。
+ */
+async function settleFrame() {
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+}
+
+/** 点击选区胶囊才开批注（胶囊自身 mousedown 不得改选区或触发手势）。 */
+async function clickPill(container: HTMLElement) {
+  const pill = pillOf(container);
+  expect(pill, '选区胶囊已出现').toBeTruthy();
+  await act(async () => {
+    pill!.click();
+  });
+}
+
+/** 模拟鼠标拖选 [from,to]：起手 mousedown → CM 指针选区事务 → 松手 mouseup，等下一帧发布胶囊。 */
+async function dragSelect(view: EditorView, from: number, to: number, clientX?: number) {
+  const row = (pos: number) => view.dom.querySelectorAll('.cm-line')[view.state.doc.lineAt(pos).number - 1];
+  act(() => {
+    row(from).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    view.dispatch({ selection: { anchor: from, head: to }, userEvent: 'select.pointer' });
+    row(to).dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0, clientX }));
+  });
+  await settleFrame();
+}
+
+/** 键盘扩选（userEvent=select，如 Shift+方向键）：非空选区即刻出现胶囊，不经鼠标。 */
+function keyboardSelect(view: EditorView, from: number, to: number) {
+  act(() => {
+    view.dispatch({ selection: { anchor: from, head: to }, userEvent: 'select' });
+  });
+}
+
+/** 原生 DOM 选区（删除块不在 CM 文档内，拖选走浏览器原生选区）。 */
+async function selectDomRange(startEl: Element, endEl: Element) {
+  const sel = window.getSelection()!;
+  const range = document.createRange();
+  range.setStart(startEl, 0);
+  range.setEnd(endEl, endEl.childNodes.length);
+  sel.removeAllRanges();
+  sel.addRange(range);
+  // jsdom 的 selectionchange 为异步派发（setTimeout），编辑器据此同步选区；先排空再起手，避免与手势交错
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+/** 删除块原生拖选：起手 mousedown（须未被阻止）→ 原生选区 → 松手 mouseup。 */
+async function dragDeleted(startEl: Element, endEl: Element) {
+  await selectDomRange(startEl, endEl);
+  act(() => {
+    startEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    endEl.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+  });
+  await settleFrame();
 }
 
 /** F7：等待资格预取完成、编辑命令出现（eligible）。 */
@@ -162,16 +227,11 @@ describe('查看模式批注手势（框选/点击 + 快照构造）', () => {
     });
     await until(() => editorViews(container).length === 1);
     const view = editorViews(container)[0];
-    // 拖选 L3..L4
-    act(() => {
-      view.dispatch({
-        selection: { anchor: view.state.doc.line(3).from, head: view.state.doc.line(4).to },
-      });
-      // mouseup 落在真实内容行（F16 白名单）
-      container
-        .querySelectorAll('.cm-line')[3]
-        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-    });
+    // 拖选 L3..L4：仅浮出胶囊，不直接开批注
+    await dragSelect(view, view.state.doc.line(3).from, view.state.doc.line(4).to);
+    expect(container.querySelector('.ann-inline')).toBeNull();
+    expect(pillOf(container)?.textContent).toBe('+ 批注 L3-4');
+    await clickPill(container);
     expect(container.querySelector('.ann-inline')).toBeTruthy();
     // 批注 6：内联批注区嵌在编辑器内容里（block widget），不是悬浮浮层
     expect(container.querySelector('.cm-content .ann-inline')).toBeTruthy();
@@ -185,8 +245,6 @@ describe('查看模式批注手势（框选/点击 + 快照构造）', () => {
     expect(input).toMatchObject({
       path: 'a.ts',
       side: 'new',
-      ref: '',
-      untracked: false,
       startLine: 3,
       endLine: 4,
       comment: '这里改成 22 有问题',
@@ -206,12 +264,8 @@ describe('查看模式批注手势（框选/点击 + 快照构造）', () => {
     const { container, unmount } = renderViewer({ onCreateAnnotation });
     await until(() => editorViews(container).length === 1);
     const view = editorViews(container)[0];
-    act(() => {
-      view.dispatch({ selection: { anchor: 0, head: view.state.doc.line(1).to } });
-      container
-        .querySelector('.cm-line')!
-        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-    });
+    await dragSelect(view, 0, view.state.doc.line(1).to);
+    await clickPill(container);
     await submitDraftWith(container, '   ');
     expect(onCreateAnnotation).not.toHaveBeenCalled();
     expect(container.querySelector('.ann-inline')).toBeNull();
@@ -222,26 +276,22 @@ describe('查看模式批注手势（框选/点击 + 快照构造）', () => {
     const onCreateAnnotation = vi.fn(async (_input: AnnotationCreateInput) => {});
     const { container, unmount } = renderViewer({ onCreateAnnotation });
     await until(() => editorViews(container).length === 1);
-    const openDraft = () => {
+    const openDraft = async () => {
       const view = editorViews(container)[0];
-      act(() => {
-        view.dispatch({ selection: { anchor: 0, head: view.state.doc.line(1).to } });
-        container
-          .querySelector('.cm-line')!
-          .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-      });
+      await dragSelect(view, 0, view.state.doc.line(1).to);
+      await clickPill(container);
       expect(container.querySelector('.ann-inline')).toBeTruthy();
       return container.querySelector<HTMLTextAreaElement>('.ann-inline-input')!;
     };
     // 空评论 + ⌘Enter → 丢弃
-    let ta = openDraft();
+    let ta = await openDraft();
     act(() => {
       ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
     });
     expect(onCreateAnnotation).not.toHaveBeenCalled();
     expect(container.querySelector('.ann-inline')).toBeNull();
     // 有评论 + Esc → 关闭不提交
-    ta = openDraft();
+    ta = await openDraft();
     setNativeValue(ta, '按 Esc');
     act(() => {
       ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -249,7 +299,7 @@ describe('查看模式批注手势（框选/点击 + 快照构造）', () => {
     expect(onCreateAnnotation).not.toHaveBeenCalled();
     expect(container.querySelector('.ann-inline')).toBeNull();
     // 有评论 + Ctrl+Enter → 提交（与点击同语义）
-    ta = openDraft();
+    ta = await openDraft();
     setNativeValue(ta, '快捷键评论');
     await act(async () => {
       ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
@@ -269,14 +319,9 @@ describe('查看模式批注手势（框选/点击 + 快照构造）', () => {
     });
     await until(() => editorViews(container).length === 2);
     const aView = editorViews(container)[0];
-    act(() => {
-      aView.dispatch({
-        selection: { anchor: aView.state.doc.line(2).from, head: aView.state.doc.line(2).to },
-      });
-      container
-        .querySelectorAll('.cm-merge-a .cm-line')[1]
-        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-    });
+    await dragSelect(aView, aView.state.doc.line(2).from, aView.state.doc.line(2).to);
+    expect(container.querySelector('.ann-inline')).toBeNull();
+    await clickPill(container);
     expect(container.textContent).toContain('旧侧');
     expect(container.textContent).toContain('第 2 行');
     await submitDraftWith(container, '旧侧评论');
@@ -289,7 +334,7 @@ describe('查看模式批注手势（框选/点击 + 快照构造）', () => {
     unmount();
   });
 
-  it('unified 点击删除行 → side=old（删除行归属旧侧）', async () => {
+  it('unified 删除块：零宽点击不出胶囊；原生拖选不被阻止（可选可复制）', async () => {
     const onCreateAnnotation = vi.fn(async (_input: AnnotationCreateInput) => {});
     const { container, unmount } = renderViewer({
       diff: makeDiff({ oldContent: 'keep\ndel1\ndel2\nkeep2\n', newContent: 'keep\nkeep2\n' }),
@@ -297,27 +342,31 @@ describe('查看模式批注手势（框选/点击 + 快照构造）', () => {
     });
     await until(() => container.querySelector('.cm-deletedLine') !== null);
     const deleted = container.querySelectorAll('.cm-deletedLine')[1]; // del2
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
     act(() => {
-      deleted.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      deleted.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      deleted.dispatchEvent(down);
+      deleted.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
     });
-    expect(container.querySelector('.ann-inline')).toBeTruthy();
-    expect(container.textContent).toContain('第 3 行');
+    await settleFrame();
+    expect(down.defaultPrevented).toBe(false);
+    expect(pillOf(container)).toBeNull();
+    expect(container.querySelector('.ann-inline')).toBeNull();
     unmount();
   });
 
-  it('unified 删除侧拖选多行 → old 侧范围批注', async () => {
+  it('unified 删除侧拖选多行 → old 侧范围胶囊 → 点击才开批注', async () => {
     const onCreateAnnotation = vi.fn(async (_input: AnnotationCreateInput) => {});
     const { container, unmount } = renderViewer({
       diff: makeDiff({ oldContent: 'keep\ndel1\ndel2\nkeep2\n', newContent: 'keep\nkeep2\n' }),
       onCreateAnnotation,
     });
     await until(() => container.querySelectorAll('.cm-deletedLine').length === 2);
+    await flushUI();
     const dels = container.querySelectorAll('.cm-deletedLine');
-    act(() => {
-      dels[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); // del1
-      dels[1].dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); // del2
-    });
+    await dragDeleted(dels[0], dels[1]); // del1 → del2
+    expect(container.querySelector('.ann-inline')).toBeNull();
+    expect(pillOf(container)?.textContent).toBe('+ 批注 L2-3');
+    await clickPill(container);
     expect(container.textContent).toContain('第 2-3 行');
     await submitDraftWith(container, '删除的两行都有问题');
     expect(onCreateAnnotation.mock.calls[0][0]).toMatchObject({
@@ -335,42 +384,259 @@ describe('查看模式批注手势（框选/点击 + 快照构造）', () => {
       onCreateAnnotation,
     });
     await until(() => container.querySelector('.cm-deletedLine') !== null);
+    await flushUI();
     const deleted = container.querySelector('.cm-deletedLine')!;
     const line = container.querySelector('.cm-line')!;
-    // 旧侧拖到普通内容
+    // 旧侧拖到删除块之后的普通内容（DOM 选区须按文档顺序）
+    const after = [...container.querySelectorAll('.cm-line')].pop()!;
+    await selectDomRange(deleted, after);
     act(() => {
-      deleted.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      line.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      deleted.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      after.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
     });
+    await settleFrame();
     expect(container.textContent).toContain('选区跨越两侧');
+    expect(pillOf(container)).toBeNull();
     expect(container.querySelector('.ann-inline')).toBeNull();
     // 普通内容拖到删除块
+    await selectDomRange(line, deleted);
     act(() => {
-      line.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      deleted.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      line.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      deleted.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
     });
+    await settleFrame();
     expect(onCreateAnnotation).not.toHaveBeenCalled();
+    expect(pillOf(container)).toBeNull();
     expect(container.querySelector('.ann-inline')).toBeNull();
     unmount();
   });
 
-  it('单击普通代码行 → 单行批注（unified 新侧；spec 点击行）', async () => {
+  it('单击代码文本（零宽选区）→ 不批注、不出胶囊（光标/复制路径不被劫持）', async () => {
     const onCreateAnnotation = vi.fn(async (_input: AnnotationCreateInput) => {});
     const { container, unmount } = renderViewer({ onCreateAnnotation });
     await until(() => container.querySelector('.cm-line') !== null);
+    const view = editorViews(container)[0];
     const line = container.querySelectorAll('.cm-line')[1]; // 第 2 行
     act(() => {
-      line.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      line.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      line.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      // 真实浏览器单击 = 光标落点（jsdom 无命中测试，此处显式模拟为空选区）
+      view.dispatch({ selection: { anchor: view.state.doc.line(2).from }, userEvent: 'select.pointer' });
+      line.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
     });
+    await settleFrame();
+    expect(view.state.selection.main.empty).toBe(true);
+    expect(container.querySelector('.ann-inline')).toBeNull();
+    expect(pillOf(container)).toBeNull();
+    expect(onCreateAnnotation).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('复制路径：拖选后不点胶囊不产生批注（选区与胶囊保留）；选区清除后胶囊消失', async () => {
+    const onCreateAnnotation = vi.fn(async (_input: AnnotationCreateInput) => {});
+    const { container, unmount } = renderViewer({ onCreateAnnotation });
+    await until(() => editorViews(container).length === 1);
+    const view = editorViews(container)[0];
+    await dragSelect(view, view.state.doc.line(1).from, view.state.doc.line(2).to);
+    expect(pillOf(container)).toBeTruthy();
+    expect(container.querySelector('.ann-inline')).toBeNull();
+    expect(view.state.selection.main.empty).toBe(false); // 选区未被手势改写
+    expect(onCreateAnnotation).not.toHaveBeenCalled();
+    act(() => {
+      view.dispatch({ selection: { anchor: view.state.doc.line(3).from }, userEvent: 'select.pointer' });
+    });
+    expect(pillOf(container)).toBeNull();
+    expect(container.querySelector('.ann-inline')).toBeNull();
+    expect(onCreateAnnotation).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('右键拖选不触发胶囊；胶囊存在时右键不收起、不改选区', async () => {
+    const { container, unmount } = renderViewer({});
+    await until(() => editorViews(container).length === 1);
+    const view = editorViews(container)[0];
+    const row = view.dom.querySelectorAll('.cm-line')[0];
+    act(() => {
+      row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 }));
+      view.dispatch({ selection: { anchor: 0, head: view.state.doc.line(1).to }, userEvent: 'select.pointer' });
+      row.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 2 }));
+    });
+    await settleFrame();
+    expect(pillOf(container)).toBeNull();
+    await dragSelect(view, 0, view.state.doc.line(2).to);
+    expect(pillOf(container)).toBeTruthy();
+    act(() => {
+      row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 }));
+      row.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 2 }));
+    });
+    await settleFrame();
+    expect(pillOf(container)).toBeTruthy();
+    expect(view.state.selection.main.empty).toBe(false);
+    unmount();
+  });
+
+  it('键盘扩选（Shift+方向键，userEvent=select）非空即出胶囊，零宽移动不出', async () => {
+    const onCreateAnnotation = vi.fn(async (_input: AnnotationCreateInput) => {});
+    const { container, unmount } = renderViewer({ onCreateAnnotation });
+    await until(() => editorViews(container).length === 1);
+    const view = editorViews(container)[0];
+    keyboardSelect(view, 0, 0);
+    expect(pillOf(container)).toBeNull();
+    keyboardSelect(view, view.state.doc.line(2).from, view.state.doc.line(3).to);
+    expect(pillOf(container)?.textContent).toBe('+ 批注 L2-3');
+    expect(onCreateAnnotation).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('三击整行（末行落在下一行行首）→ 行范围不含下一行（off-by-one 修正）', async () => {
+    const { container, unmount } = renderViewer({});
+    await until(() => editorViews(container).length === 1);
+    const view = editorViews(container)[0];
+    await dragSelect(view, view.state.doc.line(1).from, view.state.doc.line(2).from);
+    expect(pillOf(container)?.textContent).toBe('+ 批注 L1');
+    unmount();
+  });
+
+  it('Esc 收起胶囊，选区保持不变', async () => {
+    const { container, unmount } = renderViewer({});
+    await until(() => editorViews(container).length === 1);
+    const view = editorViews(container)[0];
+    await dragSelect(view, 0, view.state.doc.line(2).to);
+    const before = view.state.selection.main;
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(pillOf(container)).toBeNull();
+    expect(view.state.selection.main.eq(before)).toBe(true);
+    unmount();
+  });
+
+  it('胶囊自身 mousedown 阻止默认且不改选区、不触发新手势；点击后才开批注并收起胶囊', async () => {
+    const onCreateAnnotation = vi.fn(async (_input: AnnotationCreateInput) => {});
+    const { container, unmount } = renderViewer({ onCreateAnnotation });
+    await until(() => editorViews(container).length === 1);
+    const view = editorViews(container)[0];
+    await dragSelect(view, view.state.doc.line(1).from, view.state.doc.line(2).to);
+    const pill = pillOf(container)!;
+    const before = view.state.selection.main;
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+    act(() => {
+      pill.dispatchEvent(down);
+      pill.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+    });
+    expect(down.defaultPrevented).toBe(true);
+    expect(view.state.selection.main.eq(before)).toBe(true);
+    expect(container.querySelector('.ann-inline')).toBeNull();
+    expect(pillOf(container)).toBeTruthy();
+    await clickPill(container);
     expect(container.querySelector('.ann-inline')).toBeTruthy();
-    expect(container.textContent).toContain('第 2 行');
-    await submitDraftWith(container, '单击行批注');
-    expect(onCreateAnnotation.mock.calls[0][0]).toMatchObject({
-      side: 'new',
-      startLine: 2,
-      endLine: 2,
-    });
+    expect(pillOf(container)).toBeNull();
+    expect(container.textContent).toContain('第 1-2 行');
+    unmount();
+  });
+
+  it('胶囊收起：文档变更 / 失焦 / 切换文件（无泄漏）', async () => {
+    // 文档变更
+    {
+      const { container, unmount } = renderViewer({});
+      await until(() => editorViews(container).length === 1);
+      const view = editorViews(container)[0];
+      await dragSelect(view, 0, view.state.doc.line(2).to);
+      expect(pillOf(container)).toBeTruthy();
+      act(() => {
+        view.dispatch({ changes: { from: 0, insert: 'x' } });
+      });
+      expect(pillOf(container)).toBeNull();
+      unmount();
+    }
+    // 失焦
+    {
+      const { container, unmount } = renderViewer({});
+      await until(() => editorViews(container).length === 1);
+      const view = editorViews(container)[0];
+      // jsdom 中 contentDOM 无 tabindex 不可聚焦，补上以模拟真实焦点切换
+      view.contentDOM.tabIndex = 0;
+      act(() => view.contentDOM.focus());
+      await dragSelect(view, 0, view.state.doc.line(2).to);
+      expect(view.hasFocus).toBe(true);
+      expect(pillOf(container)).toBeTruthy();
+      act(() => view.contentDOM.blur());
+      // CM 失焦事务为异步派发（setTimeout），等待收起
+      await until(() => pillOf(container) === null);
+      unmount();
+    }
+    // 切换文件（path 变化重建编辑器）
+    {
+      const onModeChange = vi.fn();
+      const onWrapChange = vi.fn();
+      const { container, root, unmount } = renderViewer({});
+      await until(() => editorViews(container).length === 1);
+      const view = editorViews(container)[0];
+      await dragSelect(view, 0, view.state.doc.line(2).to);
+      expect(pillOf(container)).toBeTruthy();
+      act(() =>
+        root.render(
+          <DiffViewer
+            diff={makeDiff({})}
+            path="b.ts"
+            annotations={[]}
+            onCreateAnnotation={async () => {}}
+            modeOverride="unified"
+            onModeChange={onModeChange}
+            wrapOverride={false}
+            onWrapChange={onWrapChange}
+          />,
+        ),
+      );
+      await until(() => editorViews(container).length === 1 && editorViews(container)[0] !== view);
+      expect(pillOf(container)).toBeNull();
+      unmount();
+    }
+    // uncollapseUnchanged（展开未变更行）使锚点失效 → 收起
+    {
+      const { container, unmount } = renderViewer({});
+      await until(() => editorViews(container).length === 1);
+      const view = editorViews(container)[0];
+      await dragSelect(view, 0, view.state.doc.line(2).to);
+      expect(pillOf(container)).toBeTruthy();
+      act(() => {
+        view.dispatch({ effects: uncollapseUnchanged.of(1) });
+      });
+      expect(pillOf(container)).toBeNull();
+      unmount();
+    }
+    // 进入编辑模式（编辑视图不挂批注手势）
+    {
+      const io = { read: vi.fn(), write: vi.fn() };
+      io.read.mockResolvedValue({
+        editable: true,
+        content: 'const a = 1;\nconst b = 2;\nconst c = 3;\n',
+        baseHash: 'h0',
+        lineEnding: 'lf',
+        hasBom: false,
+        mode: '0644',
+      } satisfies FileEditRead);
+      const { container, unmount } = renderViewer({ editIO: io });
+      await until(() => editorViews(container).length === 1);
+      await waitEditEntry(container);
+      const view = editorViews(container)[0];
+      await dragSelect(view, 0, view.state.doc.line(2).to);
+      expect(pillOf(container)).toBeTruthy();
+      await clickEdit(container);
+      expect(pillOf(container)).toBeNull();
+      unmount();
+    }
+  });
+
+  it('并排：a 侧选区后再选 b 侧 → 仅一个胶囊（新选区替换旧侧，无幽灵双按钮）', async () => {
+    const { container, unmount } = renderViewer({ modeOverride: 'side-by-side' });
+    await until(() => editorViews(container).length === 2);
+    const [aView, bView] = editorViews(container);
+    await dragSelect(aView, 0, aView.state.doc.line(1).to);
+    expect(container.querySelectorAll('.ann-pill')).toHaveLength(1);
+    expect(pillOf(container)?.textContent).toBe('+ 批注 L1');
+    await dragSelect(bView, 0, bView.state.doc.line(2).to);
+    expect(container.querySelectorAll('.ann-pill')).toHaveLength(1);
+    expect(pillOf(container)?.textContent).toBe('+ 批注 L1-2');
     unmount();
   });
 
@@ -534,8 +800,8 @@ describe('行内标记（聚合、悬停摘要、点击定位、三元组隔离�
     const anns = [
       makeAnn({ id: 'b-id', comment: '晚创建', createdAt: 200 }),
       makeAnn({ id: 'a-id', comment: '早创建', createdAt: 100 }),
-      // 其他三元组（staged 视图）：不得在本视图显示
-      makeAnn({ id: 'other', ref: 'HEAD', startLine: 1, endLine: 1, comment: '串扰' }),
+      // 其他文件的批注：不得在本文件显示（身份 = (path, side)，ref 维度已废弃）
+      makeAnn({ id: 'other', path: 'other.ts', startLine: 1, endLine: 1, comment: '串扰' }),
     ];
     const { container, unmount } = renderViewer({
       annotations: anns,
@@ -654,15 +920,9 @@ describe('单侧存在文件：并排空侧坍缩铺满（修正 1：语义仍�
       container.querySelector<HTMLElement>('.cm-merge-b .cm-content')!,
     )!;
     expect(view).toBeTruthy();
-    act(() => {
-      view.dispatch({
-        selection: { anchor: view.state.doc.line(2).from, head: view.state.doc.line(2).to },
-      });
-      container
-        .querySelectorAll('.cm-merge-b .cm-line')[1]
-        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-    });
-    expect(container.querySelector('.ann-inline')).toBeTruthy();
+    await dragSelect(view, view.state.doc.line(2).from, view.state.doc.line(2).to);
+    expect(container.querySelector('.ann-inline')).toBeNull();
+    await clickPill(container);
     await submitDraftWith(container, '新文件批注');
     expect(onCreateAnnotation).toHaveBeenCalledTimes(1);
     expect(onCreateAnnotation.mock.calls[0][0]).toMatchObject({
@@ -817,8 +1077,6 @@ describe('编辑入口门禁（tasks 5.3）', () => {
         <DiffViewer
           diff={makeDiff({ newContent: 'const a = 1;\nconst b = 222;\nconst c = 3;\nconst d = 4;\n' })}
           path="a.ts"
-          sourceRef=""
-          untracked={false}
           annotations={[]}
           onCreateAnnotation={async () => {}}
           editIO={io}
@@ -877,8 +1135,6 @@ describe('编辑入口门禁（tasks 5.3）', () => {
         <DiffViewer
           diff={makeDiff({ newContent: 'const a = 1;\nconst b = 222;\nconst c = 3;\nconst d = 4;\n' })}
           path="a.ts"
-          sourceRef=""
-          untracked={false}
           annotations={[]}
           onCreateAnnotation={async () => {}}
           editIO={io}
@@ -1202,8 +1458,6 @@ describe('编辑模式（进入/写回/横幅）', () => {
         <DiffViewer
           diff={makeDiff({})}
           path="a.ts"
-          sourceRef=""
-          untracked={false}
           annotations={[]}
           onCreateAnnotation={async () => {}}
           editIO={io}
@@ -1453,8 +1707,6 @@ describe('编辑模式（进入/写回/横幅）', () => {
         <DiffViewer
           diff={d}
           path="a.ts"
-          sourceRef=""
-          untracked={false}
           annotations={[]}
           onCreateAnnotation={onCreateAnnotation}
           editIO={io}
@@ -1483,12 +1735,8 @@ describe('编辑模式（进入/写回/横幅）', () => {
     );
     // 基于最新内容创建批注：快照含 fresh 行
     const view = editorViews(container)[0];
-    act(() => {
-      view.dispatch({ selection: { anchor: 0, head: view.state.doc.line(1).to } });
-      container
-        .querySelector('.cm-line')!
-        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-    });
+    await dragSelect(view, 0, view.state.doc.line(1).to);
+    await clickPill(container);
     await submitDraftWith(container, '新内容批注');
     expect(onCreateAnnotation).toHaveBeenCalledTimes(1);
     expect(onCreateAnnotation.mock.calls[0][0].snapshot).toContain('fresh-line1');
@@ -1510,8 +1758,6 @@ describe('编辑模式（进入/写回/横幅）', () => {
         <DiffViewer
           diff={makeDiff({})}
           path="a.ts"
-          sourceRef=""
-          untracked={false}
           annotations={[]}
           onCreateAnnotation={async () => {}}
           editIO={io}
@@ -1617,13 +1863,9 @@ describe('编辑模式（进入/写回/横幅）', () => {
     const { container, unmount } = renderViewer({ editIO: io, onCreateAnnotation });
     await until(() => editorViews(container).length > 0);
     const view = editorViews(container)[0];
-    // 查看模式框选打开内联批注区
-    act(() => {
-      view.dispatch({ selection: { anchor: 0, head: view.state.doc.line(1).to } });
-      container
-        .querySelector('.cm-line')!
-        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-    });
+    // 查看模式框选 → 点胶囊打开内联批注区
+    await dragSelect(view, 0, view.state.doc.line(1).to);
+    await clickPill(container);
     expect(container.querySelector('.ann-inline')).toBeTruthy();
     expect(container.querySelector('.cm-annotationCandidate')).toBeTruthy();
     // 不提交草稿，直接进入编辑（先等资格预取完成）

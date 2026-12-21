@@ -50,23 +50,27 @@ export type ConfigsTab =
   | 'appearance'
   | 'menu'
   | 'env'
+  | 'resources'
   | 'opencode'
   | 'ai'
   | 'notifications'
   | 'palette'
   | 'tools'
-  | 'branch-prefix';
+  | 'branch-prefix'
+  | 'review';
 
 const CONFIGS_TABS: ReadonlySet<string> = new Set([
   'appearance',
   'menu',
   'env',
+  'resources',
   'opencode',
   'ai',
   'notifications',
   'palette',
   'tools',
   'branch-prefix',
+  'review',
 ]);
 
 export function isConfigsTab(v: unknown): v is ConfigsTab {

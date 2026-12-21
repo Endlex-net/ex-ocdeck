@@ -8,20 +8,21 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"strconv"
-	"strings"
-	"sync"
-	"time"
-
-	appagent "ocdeck/internal/application/agentprovider"
 	"ocdeck/internal/application/diffreview"
-	appuploads "ocdeck/internal/application/uploads"
 	"ocdeck/internal/config"
 	"ocdeck/internal/infrastructure/ai"
 	"ocdeck/internal/infrastructure/branchprefix"
 	"ocdeck/internal/infrastructure/notify"
 	"ocdeck/internal/infrastructure/opencode2"
 	"ocdeck/internal/infrastructure/palette"
+	"ocdeck/internal/infrastructure/reviewignore"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	appagent "ocdeck/internal/application/agentprovider"
+	appuploads "ocdeck/internal/application/uploads"
 	storepkg "ocdeck/internal/infrastructure/store"
 )
 
@@ -40,6 +41,7 @@ type Server struct {
 	aiConfig        *ai.Store
 	paletteConfig   *palette.Store
 	branchPrefix    *branchprefix.Store
+	reviewIgnoreCfg *reviewignore.Store
 	eventSubscriber EventSubscriber
 	httpSrv         *http.Server
 
@@ -74,6 +76,16 @@ type Server struct {
 	// nil 时该端点回 422 invalid_state（未装配）。*task.Manager 经
 	// RestartV2Server 满足。
 	agentRuntimeController agentRuntimeController
+
+	// lsp 为 gopls 语义 token / hover 旁路服务（SetLSPService 注入；nil 时端点 200 unavailable）。
+	lsp lspBackend
+
+	// providerRuntime 读取 v2 共享 serve 已验证 pid，用于系统进程监控归属（New 中由 *store.DB 注入；
+	// nil 时仅按命令行签名判定）。
+	providerRuntime providerRuntimeReader
+
+	// resourceSamples 进程资源时序采样读写（New 中由 *store.DB 注入；nil 时不采样、stats 端点 500）。
+	resourceSamples resourceSampleStore
 
 	// wsClients 单交互客户端注册表（design.md §21：同一终端新连接替换旧连接，4009）。
 	wsClients *wsClientRegistry
@@ -238,6 +250,8 @@ func New(cfg *config.Config, store StoreRO) *Server {
 		s.projs = NewProjectStoreAdapter(db)
 		s.envs = NewEnvStoreAdapter(db)
 		s.lifecycleCfgs = NewLifecycleConfigStoreAdapter(db)
+		s.providerRuntime = db
+		s.resourceSamples = db
 	}
 	s.registerRoutes()
 	return s
@@ -263,6 +277,8 @@ func (s *Server) registerRoutes() {
 	s.registerProjectRoutes(apiMux)
 	s.registerTaskRoutes(apiMux)            // task 路由接入主 api 子 mux
 	s.registerGitRoutes(apiMux)             // git 状态/diff/commit/push（design.md §21）
+	s.registerLSPRoutes(apiMux)             // gopls 语义 token / hover 旁路（不走 /git/*，不加任务锁）
+	s.registerSystemRoutes(apiMux)          // 系统进程资源监控（只读，不加任务锁）
 	s.registerAnnotationRoutes(apiMux)      // 批注/提交（diff-review-workbench design.md D8）
 	s.registerEnvRoutes(apiMux)             // project/task env CRUD（design.md §21）
 	s.registerLifecycleConfigRoutes(apiMux) // project lifecycle config（design.md §8）
@@ -271,6 +287,7 @@ func (s *Server) registerRoutes() {
 	s.registerNotificationRoutes(apiMux)    // 通知配置/测试通知/SSE 流（task-notifications D7）
 	s.registerPaletteConfigRoutes(apiMux)   // 命令面板配置（quick-create-shortcut-support D6）
 	s.registerBranchPrefixRoutes(apiMux)    // 分支前缀配置（task-info-editable D4）
+	s.registerReviewIgnoreRoutes(apiMux)    // 全局文件屏蔽规则（契约 §2.5 扩展）
 	s.registerUploadRoutes(apiMux)          // 上传接口（terminal-file-paste-drop 3.3）
 
 	// /api/v1 前缀统一挂认证中间件（design.md §14/§21）。

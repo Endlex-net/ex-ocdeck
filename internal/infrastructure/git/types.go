@@ -30,6 +30,22 @@ type FileStatus struct {
 	// IsBinary 当 numstat 报告二进制（'-' '-'）时为 true。
 	// 未跟踪文件经前 8000 字节 NUL 嗅探判定（对齐 git 启发式）。
 	IsBinary bool
+	// HeadMode / HeadOID 为 porcelain v2 的 mH / hO（HEAD 侧 mode 与 blob OID，全零即不存在）。
+	// rename 条目的 hO 为源路径的 blob，与目标路径语义不符，故留空（视为 HEAD 中不存在）。
+	HeadMode string
+	HeadOID  string
+	// IndexMode / IndexOID 为 porcelain v2 的 mI / iO（index stage-0 侧）。
+	IndexMode string
+	IndexOID  string
+	// Submodule 为 porcelain v2 的 sub 字段：N... 非子模块，S<c><m><u> 子模块（c=提交相对索引已变，m=已跟踪内容已改，u=有未跟踪内容）。
+	Submodule string
+	// WorktreeMode 为 porcelain v2 的 mW（工作区侧 mode，子模块目录为 160000，删除为 000000）。
+	WorktreeMode string
+	// InBase 为 true 表示该路径出现在 git diff --raw <treeish> 输出中，BaseMode/BaseOID 为
+	// treeish 侧 mode 与对象 OID（不存在时 mode 为 000000）。未跟踪路径与仅子模块 dirty 路径为 false。
+	InBase   bool
+	BaseMode string
+	BaseOID  string
 }
 
 // ErrTooManyFilesChanged 表示变更文件数超过上限。
@@ -52,17 +68,6 @@ var ErrWorktreeEscape = errors.New("worktree path escape")
 // Manager 据此映射 git_error 并透传 stderr（spec 错误映射：MUST NOT 静默按 clean 处理，
 // 否则丢失 -dirty 可见语义），errors.Is 判定。
 var ErrSubmoduleDirtyProbe = errors.New("submodule dirty probe failed")
-
-// BranchDiffFile 为分支对比（three-dot）单文件统计条目（git-page-enhancements D3）。
-type BranchDiffFile struct {
-	// Path 为变更路径（rename/copy 按新路径登记，与变更集合归属校验口径一致）。
-	Path string
-	// Additions / Deletions 为 numstat 增删行数；二进制文件不计行（恒 0）。
-	Additions int
-	Deletions int
-	// IsBinary 当 numstat 报告二进制（'-' '-'）时为 true。
-	IsBinary bool
-}
 
 // ErrNoMergeBase 表示两个 OID 无共同祖先（git merge-base exit 1，仅以 exit code 判定，
 // git-page-enhancements D2）。调用方据此映射 invalid_state，errors.Is 判定。

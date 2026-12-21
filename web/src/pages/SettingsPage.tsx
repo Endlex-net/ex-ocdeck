@@ -18,6 +18,8 @@ import { NotificationConfigPanel } from '../components/NotificationConfigPanel';
 import { BranchPrefixPanel } from '../components/BranchPrefixPanel';
 import { PaletteConfigPanel, type PaletteConfigLoadState } from '../components/PaletteConfigPanel';
 import { TermAppearanceEditor } from '../components/TermAppearanceEditor';
+import { ReviewIgnoreEditor } from '../components/ReviewIgnoreEditor';
+import { SystemResourcePanel } from '../components/SystemResourcePanel';
 import type { PaletteConfig } from '../palette-focus';
 import { navigate, type ConfigsTab } from '../router';
 import {
@@ -64,6 +66,8 @@ const TABS: { key: ConfigsTab; label: string; id: string; panel: string }[] = [
   { key: 'palette', label: '命令面板', id: 'tab-palette', panel: 'panel-palette' },
   { key: 'branch-prefix', label: '工作空间', id: 'tab-branch-prefix', panel: 'panel-branch-prefix' },
   { key: 'tools', label: '常用工具', id: 'tab-tools', panel: 'panel-tools' },
+  { key: 'review', label: 'Review', id: 'tab-review', panel: 'panel-review' },
+  { key: 'resources', label: '资源监控', id: 'tab-resources', panel: 'panel-resources' },
 ];
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
@@ -114,7 +118,7 @@ export function SettingsPage({
         <div className="od-page-title">
           <h1>设置</h1>
           <p className="muted" style={{ fontSize: '13px' }}>
-            终端外观 · 全局环境变量 · opencode 配置 · AI provider
+            终端外观 · 环境变量 · 进程资源 · Agent / AI 配置
           </p>
         </div>
       </header>
@@ -173,6 +177,11 @@ export function SettingsPage({
           </section>
         </div>
       )}
+      {tab === 'resources' && (
+        <div role="tabpanel" id="panel-resources" aria-labelledby="tab-resources">
+          <SystemResourcePanel />
+        </div>
+      )}
       {tab === 'opencode' && (
         <div role="tabpanel" id="panel-opencode" aria-labelledby="tab-opencode">
           <AgentSectionHeader />
@@ -208,7 +217,81 @@ export function SettingsPage({
           <EditorToolsPanel />
         </div>
       )}
+      {tab === 'review' && (
+        <div role="tabpanel" id="panel-review" aria-labelledby="tab-review">
+          <DiffStylePanel />
+          <ReviewIgnorePanel />
+        </div>
+      )}
     </>
+  );
+}
+
+/* ============================ Review 子标签：Diff 风格（由终端外观迁入） ============================
+ * diff 视图的配色风格归属 review 体验而非终端外观，故放置于 Review 配置。 */
+function DiffStylePanel() {
+  const { preference: diffStyle, setPreference: setDiffStyle } = useDiffStyle();
+  return (
+    <section className="od-card">
+      <div className="od-card-head">
+        <h2>Diff 风格</h2>
+      </div>
+      <div className="od-field">
+        <div className="seg" role="group" aria-label="Diff 风格">
+          {DIFF_STYLE_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              className={diffStyle === opt.value ? 'on' : ''}
+              aria-pressed={diffStyle === opt.value}
+              onClick={() => setDiffStyle(opt.value)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <div className="od-hint">任务 diff 视图的配色风格，默认 GitHub</div>
+      </div>
+    </section>
+  );
+}
+
+/* ============================ Review 子标签：全局屏蔽规则（master-view M4 修订） ============================
+ * 全局规则作用于所有项目的 review 列表；项目级补充规则在 Review 面板弹窗中编辑（与之叠加）。 */
+function ReviewIgnorePanel() {
+  const [patterns, setPatterns] = useState<string[] | null>(null);
+  const [loadError, setLoadError] = useState('');
+
+  useEffect(() => {
+    api.getGlobalReviewIgnore().then(
+      (r) => setPatterns(r.patterns),
+      (err) => setLoadError(err instanceof ApiError ? err.message : '加载屏蔽规则失败'),
+    );
+  }, []);
+
+  return (
+    <section className="od-card">
+      <div className="od-card-head">
+        <h2>Review 屏蔽规则</h2>
+      </div>
+      {loadError && (
+        <div className="od-alert od-alert-danger">
+          <div className="od-alert-body">{loadError}</div>
+        </div>
+      )}
+      {patterns === null && !loadError && <div className="od-empty">加载中…</div>}
+      {patterns !== null && (
+        <ReviewIgnoreEditor
+          patterns={patterns}
+          scopeNote="全局生效，应用于所有项目的 review 列表。"
+          onSave={async (list) => {
+            const r = await api.putGlobalReviewIgnore(list);
+            setPatterns(r.patterns);
+            return r.patterns;
+          }}
+        />
+      )}
+    </section>
   );
 }
 
@@ -331,7 +414,6 @@ function ClipboardPolicyField() {
 
 function AppearancePanel() {
   const { preference, setPreference } = useTheme();
-  const { preference: diffStyle, setPreference: setDiffStyle } = useDiffStyle();
 
   // 判别式加载（spec「自动模式不展示不读取子开关」）：仅 mode 为 on 时读 caps key。
   const [mobile, setMobile] = useState<{ mode: MobileMode; caps: MobileCaps | null }>(() => {
@@ -404,29 +486,6 @@ function AppearancePanel() {
           ))}
         </div>
         <div className="od-hint">默认跟随系统；终端配色随主题翻转（亮色主题 = 浅色终端）</div>
-      </div>
-      <div className="od-field">
-        <span className="od-label" id="diffStyleSegLabel">
-          Diff 风格
-        </span>
-        <div
-          className="seg"
-          role="group"
-          aria-labelledby="diffStyleSegLabel"
-        >
-          {DIFF_STYLE_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              className={diffStyle === opt.value ? 'on' : ''}
-              aria-pressed={diffStyle === opt.value}
-              onClick={() => setDiffStyle(opt.value)}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-        <div className="od-hint">任务 diff 视图的配色风格，默认 GitHub</div>
       </div>
       <div className="od-field">
         <span className="od-label" id="mobileModeSegLabel">

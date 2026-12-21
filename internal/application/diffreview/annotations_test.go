@@ -42,12 +42,26 @@ func newMockRepo() *mockRepo {
 	}
 }
 
+func (r *mockRepo) ListDiffHumanOps(context.Context, string) ([]DiffHumanOpRecord, error) {
+	return nil, nil
+}
+
+func (r *mockRepo) FoldDiffHumanEdit(context.Context, string, string, func(DiffHumanOpRecord, bool) (DiffHumanOpRecord, bool, error)) error {
+	return nil
+}
+
+func (r *mockRepo) DeleteDiffHumanOps(context.Context, string, []string) error { return nil }
+
+func (r *mockRepo) ListDiffReviewInFlightOps(context.Context, string) ([]DiffReviewSubmissionOpRecord, error) {
+	return nil, nil
+}
+
 func (r *mockRepo) CreateDiffAnnotation(ctx context.Context, in CreateDiffAnnotationInput) (DiffAnnotationRecord, error) {
 	if r.createErr != nil {
 		return DiffAnnotationRecord{}, r.createErr
 	}
 	rec := DiffAnnotationRecord{
-		ID: in.ID, TaskID: in.TaskID, Path: in.Path, Side: in.Side, Ref: in.Ref, Untracked: in.Untracked,
+		ID: in.ID, TaskID: in.TaskID, Path: in.Path, Side: in.Side,
 		StartLine: in.StartLine, EndLine: in.EndLine, SnapshotStartLine: in.SnapshotStartLine,
 		Snapshot: in.Snapshot, SnapshotLineCount: in.SnapshotLineCount, Comment: in.Comment,
 		Revision: 1, CreatedAt: 100, UpdatedAt: 100,
@@ -280,8 +294,8 @@ func (s *mockScope) Lookup(ctx context.Context, taskID string) (TaskScopeResult,
 
 // readAllFromSingleCollect 包装旧式单来源读取闭包为批量签名并按读取顺序收集来源（formatter 计数测试用）。
 // F14/D7：来源读取失败不短路——错误交给回调汇总后继续遍历剩余来源。
-func readAllFromSingleCollect(read func(src sourceTriple) (DiffSourceResult, error), seen *[]sourceTriple) func(srcs []sourceTriple, onSource func(src sourceTriple, result DiffSourceResult, err error) error) error {
-	return func(srcs []sourceTriple, onSource func(src sourceTriple, result DiffSourceResult, err error) error) error {
+func readAllFromSingleCollect(read func(src DiffSource) (DiffSourceResult, error), seen *[]DiffSource) func(srcs []DiffSource, onSource func(src DiffSource, result DiffSourceResult, err error) error) error {
+	return func(srcs []DiffSource, onSource func(src DiffSource, result DiffSourceResult, err error) error) error {
 		for _, src := range srcs {
 			*seen = append(*seen, src)
 			result, err := read(src)
@@ -413,39 +427,6 @@ func newTestService(repo DiffReviewRepository, scope TaskScopePort, diff DiffSou
 }
 
 // --- tests ---
-
-// TestCreateAnnotationSourceComboUntracked 验证 untracked→ref空+side new 约束。
-func TestCreateAnnotationSourceComboUntracked(t *testing.T) {
-	repo := newMockRepo()
-	svc := newTestService(repo, &mockScope{found: true, kind: "repo"}, &mockDiff{}, &mockRuntime{}, &mockPrompt{})
-
-	// untracked=true, ref非空 → ErrInvalidAnnotationSource
-	_, err := svc.CreateAnnotation(context.Background(), CreateDiffAnnotationInput{
-		ID: "a1", TaskID: "t1", Path: "f.go", Side: "new", Ref: "HEAD", Untracked: true,
-		StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: "x", Comment: "c",
-	})
-	if err != ErrInvalidAnnotationSource {
-		t.Errorf("untracked with ref should be rejected, got %v", err)
-	}
-
-	// untracked=true, side=old → ErrInvalidAnnotationSource
-	_, err = svc.CreateAnnotation(context.Background(), CreateDiffAnnotationInput{
-		ID: "a2", TaskID: "t1", Path: "f.go", Side: "old", Untracked: true,
-		StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: "x", Comment: "c",
-	})
-	if err != ErrInvalidAnnotationSource {
-		t.Errorf("untracked with side=old should be rejected, got %v", err)
-	}
-
-	// untracked=true, ref="", side=new → OK
-	_, err = svc.CreateAnnotation(context.Background(), CreateDiffAnnotationInput{
-		ID: "a3", TaskID: "t1", Path: "f.go", Side: "new", Untracked: true,
-		StartLine: 1, EndLine: 1, SnapshotStartLine: 1, SnapshotLineCount: 1, Snapshot: "x", Comment: "c",
-	})
-	if err != nil {
-		t.Errorf("valid untracked annotation should succeed, got %v", err)
-	}
-}
 
 // TestCreateAnnotationInvalidSide 验证 side 非 old/new 拒绝。
 func TestCreateAnnotationInvalidSide(t *testing.T) {

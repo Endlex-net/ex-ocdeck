@@ -62,6 +62,7 @@ type DiffReviewSubmissionRow struct {
 	Seq             int64
 	ID              string
 	TaskID          string
+	Kind            string // review|commit|human_ops（契约 §5.4）
 	Status          string
 	TargetSessionID string
 	MessageID       string
@@ -71,6 +72,15 @@ type DiffReviewSubmissionRow struct {
 	Error           string
 	CreatedAt       int64
 	SentAt          sql.NullInt64
+}
+
+// DiffReviewSubmissionOpRow diff_review_submission_ops 表行映射：入队时刻固化的人类改动快照（契约 §5.2）。
+type DiffReviewSubmissionOpRow struct {
+	Path        string
+	OpType      string
+	DiscardMode string
+	OpRevision  int64
+	Diffstat    string
 }
 
 // DiffReviewSubmissionItemRow diff_review_submission_items 表行映射（D3 不可变快照）。
@@ -228,11 +238,21 @@ func (q *Queries) GetDiffAnnotation(ctx context.Context, id string) (DiffAnnotat
 type CreateDiffReviewSubmissionInput struct {
 	Submission DiffReviewSubmissionRow
 	Items      []DiffReviewSubmissionItemRow
+	// Ops 为组装 payload 时所用的人类改动快照；事务内逐条 claim 复核（当前 revision 一致且无在途占用），
+	// 任一不符整事务回滚（契约 §5.4 去重 + 并发 claim）。
+	Ops []DiffReviewSubmissionOpRow
 }
 
 // ErrDiffReviewRevisionConflict 复核失败（事务内批注 revision 已变化或被删除），
 // 调用方统一映射 conflict(409)（不区分「从未存在」与「预览后删除」，D2）。
 var ErrDiffReviewRevisionConflict = errors.New("store: diff review submission revision conflict")
+
+// ErrDiffReviewHumanOpsChanged 事务内人类改动快照复核失败（某 op 已被他人 claim 或 revision 已变），
+// 整事务回滚；调用方应重新组装 payload 后重试。
+var ErrDiffReviewHumanOpsChanged = errors.New("store: diff review human ops changed")
+
+// ErrDiffReviewNoHumanOps human_ops 提交的全部快照 op 均已被他人 claim，整事务回滚（零落库）。
+var ErrDiffReviewNoHumanOps = errors.New("store: diff review no claimable human ops")
 
 // CreateDiffReviewSubmission 单事务创建提交：写 submissions 行（status=queued）+ items 快照，
 // 并在事务内按每个 item 的 annotation_id+revision 复核活动批注版本（D2 落库条）。
@@ -247,6 +267,11 @@ func (q *Queries) CreateDiffReviewSubmission(ctx context.Context, in CreateDiffR
 	}
 	if in.Submission.ID == "" || in.Submission.TaskID == "" || in.Submission.MessageID == "" {
 		return DiffReviewSubmissionRow{}, fmt.Errorf("store: create diff review submission requires id/task_id/message_id")
+	}
+	// 契约 §2.4.1：type 缺省 = review（与 DDL DEFAULT 一致）。
+	kind := in.Submission.Kind
+	if kind == "" {
+		kind = "review"
 	}
 	var stored DiffReviewSubmissionRow
 	txErr := withTxQueries(ctx, q.db, func(qx *Queries) error {
@@ -266,16 +291,55 @@ func (q *Queries) CreateDiffReviewSubmission(ctx context.Context, in CreateDiffR
 				return ErrDiffReviewRevisionConflict
 			}
 		}
+		// claim：payload 由调用方在事务外依据 ListDiffHumanOps 组装，此处复核每条快照 op 在本事务内
+		// 仍为当前 revision 且无在途提交占用；任一不符即整事务回滚，保证 payload 与快照集合一致、
+		// 同一 op 不会被两条提交同时带出（单连接 + BEGIN IMMEDIATE 下读写同一互斥域）。
+		claimed, stale := 0, 0
+		for _, op := range in.Ops {
+			var n int
+			if err := qx.db.QueryRowContext(ctx,
+				`SELECT count(*) FROM diff_human_ops h
+				  WHERE h.task_id = ? AND h.path = ? AND h.revision = ?
+				    AND NOT EXISTS (
+				        SELECT 1 FROM diff_review_submission_ops o
+				          JOIN diff_review_submissions s ON s.id = o.submission_id
+				         WHERE s.task_id = ? AND s.status IN (?, ?)
+				           AND o.path = ? AND o.op_revision = ?)`,
+				in.Submission.TaskID, op.Path, op.OpRevision,
+				in.Submission.TaskID, DiffReviewStatusQueued, DiffReviewStatusSending, op.Path, op.OpRevision).Scan(&n); err != nil {
+				return err
+			}
+			if n == 0 {
+				stale++
+				continue
+			}
+			claimed++
+		}
+		if stale > 0 {
+			// human_ops 全部已被他人 claim → 整个 submission 不创建；其余情形为集合不一致，要求调用方重组装。
+			if kind == "human_ops" && claimed == 0 {
+				return ErrDiffReviewNoHumanOps
+			}
+			return ErrDiffReviewHumanOpsChanged
+		}
 		now := nowUnix()
 		if err := qx.db.QueryRowContext(ctx,
 			`INSERT INTO diff_review_submissions
-			   (id, task_id, status, target_session_id, message_id, note, payload, truncated, error, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			   (id, task_id, kind, status, target_session_id, message_id, note, payload, truncated, error, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 RETURNING seq, created_at`,
-			in.Submission.ID, in.Submission.TaskID, in.Submission.Status,
+			in.Submission.ID, in.Submission.TaskID, kind, in.Submission.Status,
 			in.Submission.TargetSessionID, in.Submission.MessageID, in.Submission.Note,
 			in.Submission.Payload, boolToInt(in.Submission.Truncated), "", now).Scan(&stored.Seq, &stored.CreatedAt); err != nil {
 			return err
+		}
+		for _, op := range in.Ops {
+			if _, err := qx.db.ExecContext(ctx,
+				`INSERT INTO diff_review_submission_ops (submission_id, path, op_type, discard_mode, op_revision, diffstat)
+				 VALUES (?, ?, ?, ?, ?, ?)`,
+				in.Submission.ID, op.Path, op.OpType, op.DiscardMode, op.OpRevision, op.Diffstat); err != nil {
+				return err
+			}
 		}
 		for _, it := range in.Items {
 			if _, err := qx.db.ExecContext(ctx,
@@ -300,6 +364,7 @@ func (q *Queries) CreateDiffReviewSubmission(ctx context.Context, in CreateDiffR
 	stored.Status = in.Submission.Status
 	stored.TargetSessionID = in.Submission.TargetSessionID
 	stored.MessageID = in.Submission.MessageID
+	stored.Kind = kind
 	stored.Note = in.Submission.Note
 	stored.Payload = in.Submission.Payload
 	stored.Truncated = in.Submission.Truncated
@@ -310,7 +375,7 @@ func (q *Queries) CreateDiffReviewSubmission(ctx context.Context, in CreateDiffR
 // ListDiffReviewQueue 列出任务下队列中的提交（queued + sending），按 seq ASC（FIFO 唯一依据，D2）。
 func (q *Queries) ListDiffReviewQueue(ctx context.Context, taskID string) ([]DiffReviewSubmissionRow, error) {
 	rows, err := q.db.QueryContext(ctx,
-		`SELECT seq, id, task_id, status, target_session_id, message_id, note, payload, truncated, error, created_at, sent_at
+		`SELECT seq, id, task_id, status, target_session_id, message_id, note, payload, truncated, error, created_at, sent_at, kind
 		 FROM diff_review_submissions
 		 WHERE task_id = ? AND status IN (?, ?)
 		 ORDER BY seq ASC`,
@@ -326,7 +391,7 @@ func (q *Queries) ListDiffReviewQueue(ctx context.Context, taskID string) ([]Dif
 // 秒级时间戳同秒时以 seq 决胜，排序稳定。
 func (q *Queries) ListDiffReviewHistory(ctx context.Context, taskID string) ([]DiffReviewSubmissionRow, error) {
 	rows, err := q.db.QueryContext(ctx,
-		`SELECT seq, id, task_id, status, target_session_id, message_id, note, payload, truncated, error, created_at, sent_at
+		`SELECT seq, id, task_id, status, target_session_id, message_id, note, payload, truncated, error, created_at, sent_at, kind
 		 FROM diff_review_submissions
 		 WHERE task_id = ? AND status = ?
 		 ORDER BY sent_at DESC, seq DESC`,
@@ -342,7 +407,7 @@ func (q *Queries) ListDiffReviewHistory(ctx context.Context, taskID string) ([]D
 // 按 created_at DESC, seq DESC（D2/D8）。秒级时间戳同秒时以 seq 决胜。
 func (q *Queries) ListDiffReviewFailures(ctx context.Context, taskID string) ([]DiffReviewSubmissionRow, error) {
 	rows, err := q.db.QueryContext(ctx,
-		`SELECT seq, id, task_id, status, target_session_id, message_id, note, payload, truncated, error, created_at, sent_at
+		`SELECT seq, id, task_id, status, target_session_id, message_id, note, payload, truncated, error, created_at, sent_at, kind
 		 FROM diff_review_submissions
 		 WHERE task_id = ? AND status IN (?, ?)
 		 ORDER BY created_at DESC, seq DESC`,
@@ -395,7 +460,7 @@ func (q *Queries) ListDiffReviewSubmissionPartitions(ctx context.Context, taskID
 // failures（failed/delivery_unknown）created_at DESC, seq DESC。
 func (q *Queries) listDiffReviewSubmissionsByTask(ctx context.Context, taskID string) ([]DiffReviewSubmissionRow, error) {
 	rows, err := q.db.QueryContext(ctx,
-		`SELECT seq, id, task_id, status, target_session_id, message_id, note, payload, truncated, error, created_at, sent_at
+		`SELECT seq, id, task_id, status, target_session_id, message_id, note, payload, truncated, error, created_at, sent_at, kind
 		 FROM diff_review_submissions
 		 WHERE task_id = ?
 		 ORDER BY CASE status
@@ -485,7 +550,7 @@ func (q *Queries) ListDiffReviewSubmissionItems(ctx context.Context, submissionI
 // GetDiffReviewSubmission 按 id 读取单条提交。缺行返回 sql.ErrNoRows。
 func (q *Queries) GetDiffReviewSubmission(ctx context.Context, id string) (DiffReviewSubmissionRow, error) {
 	row := q.db.QueryRowContext(ctx,
-		`SELECT seq, id, task_id, status, target_session_id, message_id, note, payload, truncated, error, created_at, sent_at
+		`SELECT seq, id, task_id, status, target_session_id, message_id, note, payload, truncated, error, created_at, sent_at, kind
 		 FROM diff_review_submissions WHERE id = ?`, id)
 	return scanDiffReviewSubmissionRow(row)
 }
@@ -589,6 +654,19 @@ func (q *Queries) CompleteDiffReviewSentCleanup(ctx context.Context, submissionI
 			submissionID); err != nil {
 			return false, err
 		}
+		// 3) 人类改动清理：仅 (path, op_revision) 仍匹配的 diff_human_ops 行（发送期间再编辑 revision 已递增则保留）。
+		if _, err := qx.db.ExecContext(ctx,
+			`DELETE FROM diff_human_ops
+			  WHERE task_id = (SELECT task_id FROM diff_review_submissions WHERE id = ?)
+			    AND EXISTS (
+			      SELECT 1 FROM diff_review_submission_ops o
+			       WHERE o.submission_id = ?
+			         AND o.path = diff_human_ops.path
+			         AND o.op_revision = diff_human_ops.revision
+			  )`,
+			submissionID, submissionID); err != nil {
+			return false, err
+		}
 		return true, nil
 	})
 }
@@ -682,7 +760,7 @@ func scanDiffReviewSubmissionRow(row rowScanner) (DiffReviewSubmissionRow, error
 	var r DiffReviewSubmissionRow
 	var truncated int
 	err := row.Scan(&r.Seq, &r.ID, &r.TaskID, &r.Status, &r.TargetSessionID, &r.MessageID,
-		&r.Note, &r.Payload, &truncated, &r.Error, &r.CreatedAt, &r.SentAt)
+		&r.Note, &r.Payload, &truncated, &r.Error, &r.CreatedAt, &r.SentAt, &r.Kind)
 	if err != nil {
 		return DiffReviewSubmissionRow{}, err
 	}

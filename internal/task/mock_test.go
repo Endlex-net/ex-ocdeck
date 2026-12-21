@@ -41,11 +41,33 @@ func TestMain(m *testing.M) {
 
 // --- mock store ---
 
+func (m *mockStore) ListReviewIgnorePatterns(_ context.Context, projectID string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string{}, m.ignore[projectID]...), nil
+}
+
+func (m *mockStore) ReplaceReviewIgnorePatterns(_ context.Context, projectID string, patterns []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.ignore == nil {
+		m.ignore = map[string][]string{}
+	}
+	m.ignore[projectID] = append([]string{}, patterns...)
+	return nil
+}
+
+func (m *mockStore) ApplyDiffDiscard(_ context.Context, _, _, _ string, _ []byte, _, _ string) (int64, error) {
+	return 0, nil
+}
+
 type mockStore struct {
 	mu       sync.Mutex
 	projects map[string]ProjectRow
 	tasks    map[string]TaskRow
-	sessions map[string][]SessionRow // taskID -> sessions
+	reviewed map[string]DiffReviewedRow // key: taskID \x00 scope \x00 path
+	ignore   map[string][]string        // projectID → review-ignore 规则（有序）
+	sessions map[string][]SessionRow    // taskID -> sessions
 	// bindings 镜像 tasks.task_binding（taskID → 已编码 envelope JSON；nil/缺失 = NULL）。
 	// bindingRawOf 提供原始列值断言（含未写场景）。
 	bindings map[string]string
@@ -751,6 +773,38 @@ func (s *mockStore) DeleteTask(ctx context.Context, id string) (application.Dele
 	delete(s.sessions, id)
 	delete(s.shellNext, id)
 	return application.DeleteResult{Affected: 1, From: ocdecktask.Status(from)}, nil
+}
+
+// ListDiffReviewedFiles 镜像 store 列表语义（按 task+scope 过滤）。
+func (s *mockStore) ListDiffReviewedFiles(_ context.Context, taskID, scope string) ([]DiffReviewedRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []DiffReviewedRow
+	for k, r := range s.reviewed {
+		if strings.HasPrefix(k, taskID+"\x00"+scope+"\x00") {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// UpsertDiffReviewedFile 镜像 store upsert 语义（一键一指纹，覆盖写）。
+func (s *mockStore) UpsertDiffReviewedFile(_ context.Context, taskID, scope string, r DiffReviewedRow) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reviewed == nil {
+		s.reviewed = map[string]DiffReviewedRow{}
+	}
+	s.reviewed[taskID+"\x00"+scope+"\x00"+r.Path] = r
+	return nil
+}
+
+// DeleteDiffReviewedFile 镜像 store 删除语义（不存在静默成功）。
+func (s *mockStore) DeleteDiffReviewedFile(_ context.Context, taskID, scope, path string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.reviewed, taskID+"\x00"+scope+"\x00"+path)
+	return nil
 }
 
 // ReserveShellNumber 镜像 store.Queries.ReserveShellNumber：任务行不存在 → 错误（FK 语义）；

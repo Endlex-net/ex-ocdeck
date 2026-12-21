@@ -1205,13 +1205,32 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
 }
 
 .git-view-tab {
+  flex: 0 0 auto;
   border: 1px solid transparent;
   border-radius: 4px;
   background: none;
   color: var(--muted);
   font-size: 12px;
   padding: 2px 8px;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+/* 任务/工作区/master 与目录树共用一行：最短 240px 也保持单行；更极端宽度仅本行横滚。 */
+.git-scope-tabs {
+  min-width: 0;
+  gap: 3px;
+  padding-inline: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.git-scope-tabs::-webkit-scrollbar { display: none; }
+.git-scope-tabs .git-view-tab { padding-inline: 7px; }
+.git-scope-tabs .header-spacer { min-width: 0; }
+.git-scope-tabs > .btn {
+  flex: 0 0 auto;
+  padding-inline: 6px;
+  white-space: nowrap;
 }
 
 .git-view-tab:hover {
@@ -1225,28 +1244,23 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
   color: var(--fg);
 }
 
-/* D8：分支对比基础 ref 输入（draft/applied 分离，失焦或 Enter 生效） */
-.git-base-ref {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+/* master 对比视图基线行（契约 M1.3）：只读展示解析到的基线短名与 OID，无 fetch 入口 */
+.git-master-base {
+  padding: 4px 10px;
   border-bottom: 1px solid var(--border);
-  font-size: 12px;
   color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.git-base-ref .input {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-}
-
-/* branch 列表区提示（请输入基础 ref / 无差异 / stale 手动重载） */
-.git-files-hint {
+/* master 基线不可用（契约 M1.2）：禁用态不呈现 hover，光标与降权提示不可点击 */
+.git-view-tab:disabled {
   color: var(--muted);
-  padding: 16px 12px;
-  text-align: center;
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: none;
 }
 
 .git-files-stale {
@@ -1362,41 +1376,52 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-/* D5 三色状态（git-page-enhancements tasks 6.1 三次裁决映射：staged→成功绿 / unstaged→teal /
-   untracked→警告琥珀，色值 token 见 design-system.css --git-staged/--git-unstaged/--git-untracked）；
-   颜色非唯一状态信息，条目附 title/aria-label 状态文本 */
-.git-file-staged {
-  color: var(--git-staged);
-}
-
-.git-file-unstaged {
-  color: var(--git-unstaged);
-}
-
-.git-file-untracked {
-  color: var(--git-untracked);
-}
-
-/* 分支对比已提交条目（tasks 6.1 用户裁决 3）：中性灰蓝（--muted），与三色状态明确不冲突；
-   非颜色提示 = 行内「已提交」badge + title/aria-label 文本 */
-.git-file-committed {
-  color: var(--muted);
-}
-
-.git-file-badge {
+/* 批注计数角标（契约 §6）：muted 色调，仅表示当前文件未提交批注数 */
+.git-file-ann {
   flex-shrink: 0;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
   color: var(--muted);
-  font-size: 10px;
-  line-height: 16px;
+  font-size: 11px;
 }
 
-.git-file input[type='checkbox'] {
-  accent-color: var(--accent);
-  margin: 0;
+/* review-mode P0 §3.1 行首审阅圆圈：空=未审 / 绿 ✓=已审 / 琥珀 ●=需重审（文件级状态） */
+.git-review-dot {
   flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--success);
+  font-size: 9px;
+  line-height: 12px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.git-review-dot-reviewed {
+  border-color: var(--success);
+  background: var(--success-soft);
+}
+
+.git-review-dot-outdated {
+  border-color: var(--warn);
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+
+/* review-mode P0 §3.2 diff 头部标记按钮（.git-diff-header 右端） */
+.git-review-action {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.git-review-action-reviewed {
+  color: var(--success);
+}
+
+.git-review-action-outdated {
+  color: var(--warn);
 }
 
 /* D7：正常 LTR 展示（横向滚动兜底）；两段式条目仅 flat 形态使用（文件名主视觉在前、
@@ -1404,11 +1429,20 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
 .git-file-path {
   flex: 1;
   display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 12px;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  /* 固定内容线高：加入 16px 图标与 13px 文件名后仍保持原 24px 行高 */
+  line-height: 18px;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.git-file-icon {
+  display: block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
 }
 
 /* 文件名：主视觉，继承条目状态色 */
@@ -1419,26 +1453,96 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
 /* 目录路径：次要视觉层级——更小、更淡，不随状态色变化 */
 .git-file-dir {
   flex-shrink: 0;
+  margin-left: 4px;
   color: var(--muted);
   font-size: 11px;
 }
 
-/* D6 tree 目录节点（会话级折叠） */
+/* D6 tree 目录节点（会话级折叠）：与文件行同字号同前景色，仅靠图标区分 */
 .git-tree-dir {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 3px 12px;
-  color: var(--muted);
-  font-size: 12px;
+  color: var(--fg);
+  font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
   min-width: 100%;
   width: max-content;
+  position: relative;
 }
 
 .git-tree-dir:hover {
   background: var(--surface-hover);
+}
+
+/* review-mode P0 §3.3 目录行只读聚合：变更数 / 已审 n/m / 子树需重审提示 */
+.git-tree-outdated {
+  color: var(--warn);
+}
+
+.git-tree-count {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.git-tree-reviewed {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* 溢出入口仅 hover 目录行时出现（占位保留，避免行宽跳动） */
+.git-tree-more-wrap {
+  flex-shrink: 0;
+  position: relative;
+  visibility: hidden;
+}
+
+.git-tree-dir:hover .git-tree-more-wrap,
+.git-tree-more-open {
+  visibility: visible;
+}
+
+.git-tree-more {
+  padding: 0 6px;
+  line-height: 16px;
+}
+
+.git-tree-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow-pop);
+}
+
+.git-tree-menu button {
+  display: block;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.git-tree-menu button:hover {
+  background: var(--surface-hover);
+}
+
+.diff-hunk-pos {
+  align-self: center;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .git-tree-toggle {
@@ -1463,30 +1567,85 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
   color: var(--danger);
 }
 
-.git-commit-box {
+/* 面板底部（契约 §5.5 收尾条 / §6 屏蔽指示）：轻量单行，替代原 commit 框区域 */
+.git-review-footer {
   border-top: 1px solid var(--border);
-  padding: 10px;
+  padding: 6px 10px;
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
+  font-size: 12px;
 }
 
-.git-commit-meta {
+.git-closing {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  color: var(--accent);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* 人类改动提示条（契约 §5.4）：N 项未同步 · 同步给 AI · 忽略 */
+.git-human-ops {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.git-human-op {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+/* 屏蔽规则共享编辑器（全局设置页 / 项目级弹窗，契约 M4 修订） */
+.review-ignore {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.review-ignore-scope {
+  margin: 0;
+  color: var(--fg);
+}
+
+.review-ignore-hint {
+  margin: 0;
   color: var(--muted);
-  font-size: 11px;
 }
 
-.git-commit-meta span {
-  flex: 1;
+.review-ignore-examples {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
 }
 
-.git-commit-msg {
-  resize: vertical;
+.review-ignore-input {
   width: 100%;
-  min-height: 54px;
+  min-height: 120px;
+  resize: vertical;
+}
+
+.review-ignore-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.review-ignore-status {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
 }
 
 .git-diff {
@@ -1501,14 +1660,47 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
   flex-direction: column;
 }
 
+/* 文件路径头部钉在 .git-diff 顶部（diff 内容滚动时常驻）；z-index 高于中缝把手（.diff-editor 内 30），
+   低于 CM 搜索面板（300） */
 .git-diff-header {
+  position: sticky;
+  top: 0;
+  z-index: 35;
   padding: 8px 14px;
   border-bottom: 1px solid var(--border);
+  background: var(--bg);
   color: var(--fg);
   font-size: 12px;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* 头部文件路径点击复制（GitPanel CopyablePath）：视觉同纯文本（继承字体/颜色），
+   可点性信号 = cursor:copy + hover 下划线点线（同页头 .branch-copy） */
+.git-diff-header .git-diff-path {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: copy;
+}
+.git-diff-header .git-diff-path:hover {
+  text-decoration: underline dotted;
+}
+
+/* diff 区定位容器：状态灯 absolute 锚定于此，不随 .git-diff 内容滚动 */
+.git-diff-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .git-diff .empty {
@@ -1532,11 +1724,16 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
   font-size: 12px;
 }
 
+/* 紧贴钉顶的文件头部之下；头部高度由 GitPanel 写入 --git-diff-head-h（路径可能折行，不写死） */
 .diff-toolbar {
+  position: sticky;
+  top: var(--git-diff-head-h, 0px);
+  z-index: 35;
   display: flex;
   gap: 6px;
   padding: 6px 14px;
   border-bottom: 1px solid var(--border);
+  background: var(--bg);
 }
 
 /* gitlink（子模块）变更提示下的两侧 commit OID 对照（spec「文件 diff 查看」I1） */
@@ -1575,20 +1772,20 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
 .diff-editor > .cm-editor {
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--bg);
+  background: var(--editor-bg);
 }
 
-/* 行底色直接复用全站软语义变量 --danger-soft/--success-soft（与列表 hover、徽标等同一套
-   淡色语言），双类作用域压过 merge 包 baseTheme 的明/暗固定色；明暗主题随变量自适应。 */
+/* 行底色使用 diff 独立变量（danger 5% / success 6%），不降低全站徽标与警告框对比度；
+   双类作用域压过 merge 包 baseTheme，明暗主题随语义变量自适应。 */
 .diff-view .diff-editor .cm-merge-a .cm-changedLine,
 .diff-view .diff-editor .cm-deletedChunk,
 .diff-view .diff-editor .cm-deletedLine {
-  background: var(--danger-soft);
+  background: var(--diff-deleted-line);
 }
 
 .diff-view .diff-editor .cm-merge-b .cm-changedLine,
 .diff-view .diff-editor .cm-insertedLine {
-  background: var(--success-soft);
+  background: var(--diff-added-line);
 }
 
 /* 变更词元高亮采用 GitHub 惯例：整行淡底色之上，仅在变更词/词元上叠稍强底色，
@@ -1598,12 +1795,12 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
    编辑器内容内）与并排 b 侧行内展示的删除文本。 */
 .diff-view .diff-editor .cm-merge-a .cm-changedText,
 .diff-view .diff-editor .cm-deletedText {
-  background: color-mix(in oklch, var(--danger) 30%, transparent);
+  background: color-mix(in oklch, var(--danger) 25%, transparent);
   border-radius: 2px;
 }
 
 .diff-view .diff-editor .cm-merge-b .cm-changedText {
-  background: color-mix(in oklch, var(--success) 30%, transparent);
+  background: color-mix(in oklch, var(--success) 25%, transparent);
   border-radius: 2px;
 }
 
@@ -1611,12 +1808,12 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
    替代 baseTheme 的大面积浓色块；扫视时靠色条定位变更行，比满底色 gutter 更克制。 */
 .diff-view .diff-editor .cm-merge-a .cm-changedLineGutter,
 .diff-view .diff-editor .cm-deletedLineGutter {
-  background: color-mix(in oklch, var(--danger) 20%, transparent);
+  background: color-mix(in oklch, var(--danger) 18%, transparent);
   box-shadow: inset 2px 0 0 var(--danger);
 }
 
 .diff-view .diff-editor .cm-merge-b .cm-changedLineGutter {
-  background: color-mix(in oklch, var(--success) 20%, transparent);
+  background: color-mix(in oklch, var(--success) 18%, transparent);
   box-shadow: inset 2px 0 0 var(--success);
 }
 
@@ -1636,11 +1833,11 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
 
 /* unified 视图：行底色/ gutter 与并排共用同一套语义（baseTheme 原为固定色 #bfb、#75d 等）。 */
 .diff-view .diff-editor .cm-inlineChangedLine {
-  background: var(--success-soft);
+  background: var(--diff-added-line);
 }
 
 .diff-view .diff-editor .cm-inlineChangedLineGutter {
-  background: color-mix(in oklch, var(--accent) 20%, transparent);
+  background: color-mix(in oklch, var(--accent) 18%, transparent);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
@@ -1660,18 +1857,18 @@ body.od-workbench-zen .od-shell > .od-resize-handle {
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-a .cm-changedLine,
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-b .cm-changedLine,
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-inlineChangedLine {
-  background: color-mix(in oklch, var(--accent) 11%, var(--bg));
+  background: var(--diff-modified-line);
 }
 
 /* 纯新增行（b 侧/unified，组件层 .cm-diff-added 行级类）：绿 */
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-b .cm-diff-added {
-  background: var(--success-soft);
+  background: var(--diff-added-line);
 }
 
 /* 删除块（unified 视图）：中性灰淡底；未高亮文本淡化为灰（不覆盖语法高亮颜色，
    高亮词元保留原色） */
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedChunk {
-  background: color-mix(in oklch, var(--muted) 9%, var(--bg));
+  background: var(--diff-deleted-chunk);
   color: color-mix(in oklch, var(--muted) 75%, var(--fg));
 }
 
@@ -1687,27 +1884,27 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedChunk .cm-dele
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-a .cm-changedText,
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-b .cm-changedText,
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-inlineChangedLine .cm-changedText {
-  background: color-mix(in oklch, var(--accent) 30%, transparent);
+  background: color-mix(in oklch, var(--accent) 25%, transparent);
 }
 
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-b .cm-diff-added .cm-changedText {
-  background: color-mix(in oklch, var(--success) 30%, transparent);
+  background: color-mix(in oklch, var(--success) 25%, transparent);
 }
 
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedText {
-  background: color-mix(in oklch, var(--muted) 25%, transparent);
+  background: color-mix(in oklch, var(--muted) 20%, transparent);
 }
 
 /* gutter：修改蓝、删除灰（色条方案同 GitHub 默认，仅换色） */
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-a .cm-changedLineGutter,
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-merge-b .cm-changedLineGutter,
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-changedLineGutter {
-  background: color-mix(in oklch, var(--accent) 20%, transparent);
+  background: color-mix(in oklch, var(--accent) 18%, transparent);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
 html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
-  background: color-mix(in oklch, var(--muted) 16%, transparent);
+  background: color-mix(in oklch, var(--muted) 14%, transparent);
   box-shadow: inset 2px 0 0 var(--muted);
 }
 
@@ -2028,43 +2225,96 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
   margin-left: auto;
 }
 
-/* ---------- 语法高亮 token 配色（classHighlighter 稳定 .tok-* 类，design D6/D7） ---------- */
+/* ---------- 语法高亮 token 配色（classHighlighter 稳定 .tok-* 类，design D6/D7） ----------
+   深色为 Material Deep Ocean .icls 原值；浅色变量保持既有 JetBrains Light 逻辑。
+   同时覆盖 Lezer 与 legacy StreamLanguage：Go 的 variable → tok-variableName，
+   函数声明 def → tok-variableName tok-definition，控制流另有 tok-controlKeyword。
+   diff 增删、搜索与批注装饰继续走各自语义色。 */
 
-.tok-keyword,
-.tok-atom,
-.tok-bool {
-  color: var(--accent);
+.tok-keyword {
+  color: var(--syntax-keyword);
 }
 
-.tok-string {
-  color: color-mix(in oklch, var(--success) 70%, var(--fg));
+html[data-theme="dark"] .tok-keyword {
+  font-style: italic;
+}
+
+.tok-controlKeyword {
+  color: var(--syntax-control);
+}
+
+.tok-atom,
+.tok-bool {
+  color: var(--syntax-constant);
+}
+
+.tok-string,
+.tok-string2 {
+  color: var(--syntax-string);
 }
 
 .tok-number,
 .tok-literal {
-  color: var(--warn);
+  color: var(--syntax-number);
 }
 
 .tok-comment,
 .tok-meta {
-  color: var(--muted);
+  color: var(--syntax-comment);
   font-style: italic;
 }
 
 .tok-typeName,
-.tok-className,
-.tok-namespace,
 .tok-macroName {
-  color: color-mix(in oklch, var(--accent) 65%, var(--fg));
+  color: var(--syntax-type);
+}
+
+/* Go interface 声明：DEFAULT_INTERFACE_NAME 绿斜体；struct/其他具名类型走下方 className 金黄。 */
+.tok-interfaceName {
+  color: var(--syntax-type);
+  font-style: var(--sem-interfaceType-style);
+}
+
+.tok-className {
+  color: var(--syntax-class);
+}
+
+.tok-namespace {
+  color: var(--syntax-namespace);
+}
+
+.tok-variableName,
+.tok-variableName2,
+.tok-labelName {
+  color: var(--syntax-text);
+}
+
+.tok-variableName.tok-local {
+  color: var(--syntax-local);
+}
+
+.tok-parameter {
+  color: var(--syntax-parameter);
+}
+
+.tok-function,
+.tok-functionName,
+.tok-variableName.tok-definition {
+  color: var(--syntax-function);
+}
+
+/* GO_EXPORTED_FUNCTION / GO_LOCAL_FUNCTION：声明斜体，调用保持正体。 */
+html[data-theme="dark"] .tok-variableName.tok-definition {
+  font-style: italic;
 }
 
 .tok-propertyName {
-  color: color-mix(in oklch, var(--accent) 60%, var(--fg));
+  color: var(--syntax-property);
 }
 
 .tok-operator,
 .tok-punctuation {
-  color: var(--muted);
+  color: var(--syntax-operator);
 }
 
 .tok-deleted {
@@ -2088,6 +2338,32 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
 .tok-emphasis {
   font-style: italic;
 }
+
+/* 语义高亮叠加（review 语义层）：仅覆盖前景色与字形，不写 background，
+   保 diff 增删底色、搜索命中与批注选区。语义 span 包住 classHighlighter 的 .tok-* 子元素，
+   子元素自带 color 会压过继承值，故同时匹配 span 自身与后代（特异性 (0,3,0) > .tok-* (0,1,0)）。 */
+.cm-line .sem-tok.sem-funcDecl, .cm-line .sem-tok.sem-funcDecl * { color: var(--sem-funcDecl); font-style: var(--sem-funcDecl-style); }
+.cm-line .sem-tok.sem-methodDecl, .cm-line .sem-tok.sem-methodDecl * { color: var(--sem-methodDecl); font-style: var(--sem-methodDecl-style); }
+.cm-line .sem-tok.sem-funcCall, .cm-line .sem-tok.sem-funcCall * { color: var(--sem-funcCall); font-style: normal; }
+.cm-line .sem-tok.sem-methodCall, .cm-line .sem-tok.sem-methodCall * { color: var(--sem-methodCall); font-style: normal; }
+.cm-line .sem-tok.sem-type, .cm-line .sem-tok.sem-type * { color: var(--sem-type); font-style: normal; }
+.cm-line .sem-tok.sem-interfaceType, .cm-line .sem-tok.sem-interfaceType * { color: var(--sem-interfaceType); font-style: var(--sem-interfaceType-style); }
+.cm-line .sem-tok.sem-builtinType, .cm-line .sem-tok.sem-builtinType * { color: var(--sem-builtinType); font-style: normal; }
+.cm-line .sem-tok.sem-field, .cm-line .sem-tok.sem-field * { color: var(--sem-field); font-style: normal; }
+.cm-line .sem-tok.sem-param, .cm-line .sem-tok.sem-param * { color: var(--sem-param); font-style: normal; }
+.cm-line .sem-tok.sem-paramDecl, .cm-line .sem-tok.sem-paramDecl * { color: var(--sem-paramDecl); font-style: normal; }
+.cm-line .sem-tok.sem-const, .cm-line .sem-tok.sem-const * { color: var(--sem-const); font-style: normal; }
+.cm-line .sem-tok.sem-constDecl, .cm-line .sem-tok.sem-constDecl * { color: var(--sem-constDecl); font-style: normal; }
+.cm-line .sem-tok.sem-namespace, .cm-line .sem-tok.sem-namespace * { color: var(--sem-namespace); font-style: normal; }
+.cm-line .sem-tok.sem-variable, .cm-line .sem-tok.sem-variable * { color: var(--sem-variable); font-style: var(--sem-variable-style); }
+
+/* import 路径是不可再拆分的字符串边界：即使语义 decoration 意外覆盖字符串末段，
+   也不允许 namespace 等语义色进入；显式别名位于 .tok-string 外，不受影响。 */
+.cm-line .tok-string .sem-tok, .cm-line .tok-string .sem-tok *, .cm-line .sem-tok .tok-string, .cm-line .sem-tok .tok-string * { color: var(--syntax-string); }
+
+/* gopls 的 type declaration/reference 在 14 类契约中同为 type；用 legacy 声明上下文恢复声明色。 */
+.cm-line .tok-className .sem-tok, .cm-line .tok-className .sem-tok *, .cm-line .sem-tok .tok-className, .cm-line .sem-tok .tok-className * { color: var(--syntax-class); font-style: normal; }
+.cm-line .tok-interfaceName .sem-tok, .cm-line .tok-interfaceName .sem-tok *, .cm-line .sem-tok .tok-interfaceName, .cm-line .sem-tok .tok-interfaceName * { color: var(--syntax-type); font-style: var(--sem-interfaceType-style); }
 
 .tok-strikethrough {
   text-decoration: line-through;
@@ -2230,9 +2506,19 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
     overflow-y: auto;
   }
 
+  .workbench .git-diff-wrap {
+    flex: none;
+  }
+
   .workbench .git-diff {
     flex: none;
     overflow: visible;
+  }
+
+  /* 窄屏 .git-diff 不再是滚动容器（滚动交给 .git-panel），钉顶会压住上方文件列表：恢复静态 */
+  .workbench .git-diff-header,
+  .workbench .diff-toolbar {
+    position: static;
   }
 
   .workbench .settings-pane {
@@ -2444,10 +2730,565 @@ html[data-diff-style="goland"] .diff-view .diff-editor .cm-deletedLineGutter {
   background: var(--warn);
 }
 
+/* 选区批注胶囊：.diff-editor 内绝对定位（位置由 annotation-pill.tsx 计算）；
+   z-index 低于中缝把手（30）与 sticky 工具栏（35），不遮挡工具栏 */
+.ann-pill {
+  position: absolute;
+  z-index: 25;
+  padding: 2px 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+  cursor: pointer;
+  user-select: none;
+}
+
 /* 批注候选选区高亮（框选后内联批注区打开期间） */
 .cm-annotationCandidate {
   background: var(--accent-soft);
   outline: 1px dashed color-mix(in oklch, var(--accent) 45%, var(--border));
+}
+
+/* Cmd+Click 符号导航：悬停命中符号下划线 + pointer（仅 metaKey 态，见 symbol-nav.ts） */
+.cm-symNavLink {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  cursor: pointer;
+}
+.cm-symNavActive .cm-content {
+  cursor: pointer;
+}
+
+/* 定位行短暂高亮（ReadOnlyFileView 落点，约 1.5s 后移除） */
+.cm-navFlashLine {
+  background: var(--accent-soft);
+  transition: background-color 0.3s ease-out;
+}
+
+/* 符号导航弹窗（用法列表 / 仓库外卡片） */
+.nav-usages-backdrop {
+  padding: 24px;
+}
+.nav-usages {
+  width: min(780px, calc(100vw - 32px));
+  max-height: min(780px, 84dvh);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-radius: calc(var(--radius) + 4px);
+  background: var(--bg);
+  box-shadow: var(--shadow-pop);
+}
+.nav-usages-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  margin: 0;
+  padding: 17px 20px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.nav-usages-heading {
+  min-width: 0;
+}
+.nav-usages-kicker {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+.nav-usages-heading h2 {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.nav-usages-symbol {
+  overflow: hidden;
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-usages-total {
+  flex: 0 0 auto;
+  margin-left: 7px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+}
+.nav-usages-actions,
+.nav-usages-filters {
+  display: flex;
+  align-items: center;
+}
+.nav-usages-actions {
+  gap: 10px;
+  margin-left: auto;
+}
+.nav-usages-filters {
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 1px);
+  background: var(--surface);
+}
+.nav-usages-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+.nav-usages-filter:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--fg);
+}
+.nav-usages-filter[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.nav-usages-filter:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+.nav-usages-switch {
+  width: 24px;
+  height: 14px;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg);
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+.nav-usages-switch > span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 160ms ease, background-color 160ms ease;
+}
+.nav-usages-filter[aria-pressed="true"] .nav-usages-switch {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.nav-usages-filter[aria-pressed="true"] .nav-usages-switch > span {
+  background: var(--on-ink);
+  transform: translateX(10px);
+}
+.nav-usages-close {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.nav-usages-close:hover {
+  background: var(--surface);
+  color: var(--fg);
+}
+.nav-usages-close svg,
+.nav-usages-chevron,
+.nav-usages-file-head svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+.nav-usages-close svg {
+  width: 16px;
+  height: 16px;
+}
+.nav-usages .modal-body {
+  position: relative;
+  min-height: 120px;
+  overflow: auto;
+  padding: 14px 20px 16px;
+  background: var(--bg);
+}
+.nav-usages-loading {
+  position: sticky;
+  top: -14px;
+  z-index: 2;
+  margin: -14px -20px 10px;
+  padding: 6px 20px;
+  border-bottom: 1px solid color-mix(in oklch, var(--accent) 18%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+}
+.nav-usages-groups {
+  transition: opacity 160ms ease;
+}
+.nav-usages-groups.is-loading {
+  pointer-events: none;
+  opacity: 0.5;
+}
+.nav-usages-group + .nav-usages-group {
+  margin-top: 16px;
+}
+.nav-usages-group-head {
+  width: 100%;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  text-align: left;
+}
+.nav-usages-group-head:hover {
+  background: var(--surface);
+}
+.nav-usages-chevron {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  color: var(--muted);
+  transition: transform 160ms ease;
+}
+.nav-usages-chevron.is-collapsed {
+  transform: rotate(-90deg);
+}
+.nav-usages-group-name {
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.6;
+}
+.nav-usages-kind-call .nav-usages-group-name {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.nav-usages-kind-write .nav-usages-group-name {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.nav-usages-kind-impl .nav-usages-group-name {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.nav-usages-group-count {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.nav-usages-files {
+  margin-top: 5px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.nav-usages-tests .nav-usages-files {
+  border-style: dashed;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--bg),
+    var(--bg) 8px,
+    var(--surface) 8px,
+    var(--surface) 9px
+  );
+}
+.nav-usages-generated .nav-usages-files {
+  border-style: dashed;
+}
+.nav-usages-tests .nav-usages-group-head,
+.nav-usages-generated .nav-usages-group-head,
+.nav-usages-tests .nav-usages-file,
+.nav-usages-generated .nav-usages-file {
+  opacity: 0.76;
+}
+.nav-usages-file + .nav-usages-file {
+  border-top: 1px solid var(--border);
+}
+.nav-usages-file-head {
+  min-height: 35px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+}
+.nav-usages-file-head svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+.nav-usages-file-head strong {
+  flex: 0 0 auto;
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 650;
+}
+.nav-usages-dir {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-usages-file-count {
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+.nav-usages-list {
+  list-style: none;
+  margin: 0;
+  padding: 3px 0;
+  background: var(--bg);
+}
+.nav-usages-item {
+  width: 100%;
+  min-height: 30px;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 5px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  text-align: left;
+}
+.nav-usages-item:hover {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.nav-usages-loc {
+  color: var(--muted);
+  font-size: 11px;
+  text-align: right;
+  white-space: nowrap;
+}
+.nav-usages-loc::after {
+  content: ':';
+}
+.nav-usages-preview {
+  min-width: 0;
+  overflow: hidden;
+  color: color-mix(in oklch, var(--fg) 82%, var(--muted));
+  font-size: 12px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.nav-usages-preview-empty {
+  min-height: 18px;
+}
+.nav-usages-external .nav-usages-loc,
+.nav-usages-external .nav-usages-preview {
+  color: var(--muted);
+}
+.nav-usages-open-hint {
+  font-family: var(--font-ui);
+  font-size: 11px;
+}
+.nav-usages-tag {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+.nav-usages-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 42px 16px;
+  text-align: center;
+}
+.nav-usages-empty strong {
+  font-size: 13px;
+}
+.nav-usages-empty span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.nav-usages-truncated {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+}
+@media (max-width: 640px) {
+  .nav-usages-backdrop {
+    padding: 12px;
+  }
+  .nav-usages {
+    width: 100%;
+    max-height: 88dvh;
+  }
+  .nav-usages-head {
+    padding: 14px;
+  }
+  .nav-usages-actions {
+    width: 100%;
+  }
+  .nav-usages-filters {
+    flex: 1;
+  }
+  .nav-usages-filter {
+    flex: 1;
+    justify-content: center;
+  }
+  .nav-usages .modal-body {
+    padding: 12px;
+  }
+  .nav-usages-loading {
+    top: -12px;
+    margin: -12px -12px 10px;
+    padding-inline: 12px;
+  }
+  .nav-usages-dir {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-usages-filter,
+  .nav-usages-switch,
+  .nav-usages-switch > span,
+  .nav-usages-chevron,
+  .nav-usages-groups {
+    transition: none;
+  }
+}
+.nav-external-path {
+  word-break: break-all;
+}
+/* 库外卡片的 hover 信息：签名等宽单行可横滚；正文限高滚动，保持面板密度 */
+.nav-external-hover {
+  margin-top: 8px;
+}
+.nav-external-sig {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface, var(--bg));
+  font-size: 12px;
+  white-space: pre;
+  overflow-x: auto;
+}
+.nav-external-doc {
+  margin-top: 6px;
+  max-height: 40vh;
+  overflow-y: auto;
+  font-size: 12px;
+  color: var(--fg);
+}
+.nav-external-doc p {
+  margin: 0 0 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 语义索引状态灯：diff 区右下角，低对比不抢内容；z-index 低于批注胶囊（25）与 diff 头部/工具栏（35） */
+.lsp-status {
+  position: absolute;
+  right: 20px;
+  bottom: 10px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface, var(--bg));
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+.lsp-status-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.lsp-status-idle {
+  opacity: 0.5;
+}
+.lsp-status-ready .lsp-status-dot {
+  background: var(--success);
+}
+.lsp-status-warming .lsp-status-dot {
+  background: var(--warn);
+  animation: lsp-status-breathe 1.2s ease-in-out infinite;
+}
+.lsp-status-unavailable .lsp-status-dot {
+  background: var(--danger);
+}
+@keyframes lsp-status-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lsp-status-warming .lsp-status-dot {
+    animation: none;
+  }
+}
+.nav-hint {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--surface, var(--bg));
+  border: 1px solid var(--border);
 }
 
 /* 内联批注区（批注 6，参考 GitLab 变更评论）：最后选中行下方切开的内嵌卡片。

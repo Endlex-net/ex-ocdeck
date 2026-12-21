@@ -46,6 +46,8 @@ describe('语言 chunk 加载失败降级纯文本（I3）', () => {
       newMode: '100644',
       isBinary: false,
       truncated: false,
+      fingerprint: 'fp',
+      reviewState: 'unreviewed',
     };
     const { container, unmount } = mount(
       <DiffViewer

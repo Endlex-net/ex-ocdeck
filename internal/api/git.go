@@ -2,45 +2,46 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 
 	"ocdeck/internal/application"
 	"ocdeck/internal/application/diffreview"
 )
 
-// registerGitRoutes 注册任务 worktree 的 git 状态/diff/commit/push 路由（design.md §21、§9）。
-// status/diff 为只读，MUST NOT 进 repo 写锁（git-operations spec）。
-// commit/push 在 worktree 内执行本机 git，保 hooks/签名行为，错误原样透传 git stderr。
-//
-// 经 TaskManager GitOps（task 层 Manager facade 的 GitStatus/GitDiff/GitCommit/GitPush）调用，
-// 持任务锁与 Suspend/Delete 等生命周期操作互斥，避免 api 绕过 TaskManager 致
-// worktree 在 git 操作中被移除（P6 并发竞争修复）。
+// registerGitRoutes 注册任务 worktree 的 git 状态/diff/discard/human-ops/commit/push 路由
+// （docs/review-centric-refactor-contract.md §2.4.1）。status/diff 为只读，MUST NOT 进 repo 写锁。
+// commit/push 为低频兜底保留（前端不暴露 commit）。经 TaskManager 持任务锁，避免 api 绕过生命周期锁。
 func (s *Server) registerGitRoutes(mux *http.ServeMux) {
 	if s.tasks == nil {
 		return
 	}
 	mux.HandleFunc("GET /api/v1/tasks/{id}/git/status", s.handleGitStatus)
+	mux.HandleFunc("GET /api/v1/tasks/{id}/git/files", s.handleGitFiles)
 	mux.HandleFunc("GET /api/v1/tasks/{id}/git/diff", s.handleGitDiff)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/git/commit", s.handleGitCommit)
 	mux.HandleFunc("POST /api/v1/tasks/{id}/git/push", s.handleGitPush)
-	// 分支对比（three-dot）只读端点（git-page-enhancements D2）：base 为唯一用户提供
-	// 的 ref 输入，merge-base 语义唯一由服务端执行；files 不接收 path，file 另接收 path。
-	mux.HandleFunc("GET /api/v1/tasks/{id}/git/branch-diff/files", s.handleGitBranchDiffFiles)
-	mux.HandleFunc("GET /api/v1/tasks/{id}/git/branch-diff/file", s.handleGitBranchDiffFile)
-	// diff-review-workbench D8：文件编辑读取/写回（3.9/3.10 的 HTTP 面）。
-	// 依赖 diffreview.Service 注入；未注入时仅注册既有 git 路由。
+	mux.HandleFunc("POST /api/v1/tasks/{id}/git/discard", s.handleGitDiscard)
+	// diff reviewed 三态（契约 §2.2）：盖章/取消/批量。
+	mux.HandleFunc("PUT /api/v1/tasks/{id}/git/reviewed", s.handleGitReviewedPut)
+	mux.HandleFunc("DELETE /api/v1/tasks/{id}/git/reviewed", s.handleGitReviewedDelete)
+	mux.HandleFunc("POST /api/v1/tasks/{id}/git/reviewed/batch", s.handleGitReviewedBatch)
+	mux.HandleFunc("GET /api/v1/projects/{id}/review-ignore", s.handleReviewIgnoreGet)
+	mux.HandleFunc("PUT /api/v1/projects/{id}/review-ignore", s.handleReviewIgnorePut)
+	// diff-review-workbench D8：文件编辑读取/写回 + 人类改动明细（§5）。依赖 diffreview.Service 注入。
 	if s.diffreview != nil {
 		mux.HandleFunc("GET /api/v1/tasks/{id}/git/file", s.handleGitFileRead)
 		mux.HandleFunc("POST /api/v1/tasks/{id}/git/file", s.handleGitFileWrite)
+		mux.HandleFunc("GET /api/v1/tasks/{id}/git/human-ops", s.handleHumanOpsList)
+		mux.HandleFunc("DELETE /api/v1/tasks/{id}/git/human-ops", s.handleHumanOpsClear)
 	}
 }
 
-// gitStatusResponse status 响应（含当前分支）。
-// 复用 application.GitStatusDTO（JSON 字段与既有前端契约一致）。
+// gitStatusResponse status 响应（含当前分支）。复用 application.GitStatusDTO。
 type gitStatusResponse = application.GitStatusDTO
 
-// gitDiffResponse diff 响应（单文件两侧版本内容 + 存在性/mode/二进制/截断标记，八字段契约，
-// codemirror-git-diff design D1）。复用 application.GitDiffDTO。
+// gitDiffResponse diff 响应（单文件两侧版本内容八字段 + fingerprint/reviewState）。
 type gitDiffResponse = application.GitDiffDTO
 
 // gitCommitReq commit 请求体。paths 为空表示提交全部改动。
@@ -49,11 +50,15 @@ type gitCommitReq struct {
 	Paths   []string `json:"paths"`
 }
 
-// handleGitStatus GET /api/v1/tasks/:id/git/status（design.md §9/§21）。
-// 经 TaskManager.GitStatus 持任务锁，DTO 直接复用 application.GitStatusDTO。
+// handleGitStatus GET /api/v1/tasks/:id/git/status?view=task|working|master（缺省 working，§2.4.1）。
+// view=master 基线不可解析时返回 invalid_state。
 func (s *Server) handleGitStatus(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
-	st, err := s.tasks.GitStatus(r.Context(), taskID)
+	view := r.URL.Query().Get("view")
+	if view == "" {
+		view = application.ReviewScopeWorking
+	}
+	st, err := s.tasks.GitStatus(r.Context(), taskID, view)
 	if err != nil {
 		writeApiError(w, mapTaskErr(err))
 		return
@@ -62,22 +67,22 @@ func (s *Server) handleGitStatus(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(st)
 }
 
-// handleGitDiff GET /api/v1/tasks/:id/git/diff?ref=&path=&untracked=（design.md §9/§21、
-// codemirror-git-diff）。ref 可选（空=index stage-0，非空=该 ref 下 blob，经 rev-parse 解析）；
-// path 必填（空 path 的历史全仓 diff 形态已移除，Manager 词法校验返回 invalid_input）。
-// untracked 查询参数值域：absent / "0" / "1"，其他值 → invalid_input。
-// untracked=1 时透传 untracked=true，调用方声明模式，服务端不二次探测。
-// 经 TaskManager.GitDiff 持任务锁，DTO 直接复用 application.GitDiffDTO（八字段）。
+// handleGitFiles GET /api/v1/tasks/:id/git/files：浏览模式路径列表（服务端已过滤屏蔽规则）。
+func (s *Server) handleGitFiles(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("id")
+	res, err := s.tasks.GitFiles(r.Context(), taskID)
+	if err != nil {
+		writeApiError(w, mapTaskErr(err))
+		return
+	}
+	writeJSONBody(w, http.StatusOK, res)
+}
+
+// handleGitDiff GET /api/v1/tasks/:id/git/diff?path=&scope=task|working|master（§2.4.1）。
+// ref/untracked 参数已废除：未跟踪文件旧侧天然不存在。scope 缺失/非法 → invalid_input。
 func (s *Server) handleGitDiff(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
-	ref := r.URL.Query().Get("ref")
-	path := r.URL.Query().Get("path")
-	untracked, ae := parseUntrackedParam(r)
-	if ae != nil {
-		writeApiError(w, ae)
-		return
-	}
-	d, err := s.tasks.GitDiff(r.Context(), taskID, ref, path, untracked)
+	d, err := s.tasks.GitDiff(r.Context(), taskID, r.URL.Query().Get("scope"), r.URL.Query().Get("path"))
 	if err != nil {
 		writeApiError(w, mapTaskErr(err))
 		return
@@ -86,61 +91,110 @@ func (s *Server) handleGitDiff(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(d)
 }
 
-// handleGitBranchDiffFiles GET /api/v1/tasks/:id/git/branch-diff/files?base=
-//（git-page-enhancements D2）。base 必填（空 → Manager 词法校验 invalid_input 零 git 调用）。
-// 响应复用 application.GitBranchDiffFilesDTO（baseRef + files，MUST NOT 含任何 OID 字段）。
-func (s *Server) handleGitBranchDiffFiles(w http.ResponseWriter, r *http.Request) {
+// gitDiscardReq POST /git/discard 请求体（§2.4.1）。
+type gitDiscardReq struct {
+	Path  string `json:"path"`
+	Scope string `json:"scope"`
+}
+
+// handleGitDiscard POST /api/v1/tasks/:id/git/discard（§4）。成功 200 {mode, clearedAnnotations}。
+func (s *Server) handleGitDiscard(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
-	base := r.URL.Query().Get("base")
-	res, err := s.tasks.GitBranchDiffFiles(r.Context(), taskID, base)
+	var req gitDiscardReq
+	if err := decodeJSON(r, &req); err != nil {
+		writeApiError(w, err)
+		return
+	}
+	res, err := s.tasks.GitDiscard(r.Context(), taskID, req.Scope, req.Path)
 	if err != nil {
 		writeApiError(w, mapTaskErr(err))
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(res)
+	writeJSONBody(w, http.StatusOK, res)
 }
 
-// handleGitBranchDiffFile GET /api/v1/tasks/:id/git/branch-diff/file?base=&path=
-//（git-page-enhancements D2/D4）。base 与 path 必填；path 归属校验（须在变更集合中）与
-// 词法校验均在 Manager 层。响应复用 application.GitDiffDTO 八字段契约，逐字段不变。
-func (s *Server) handleGitBranchDiffFile(w http.ResponseWriter, r *http.Request) {
-	taskID := r.PathValue("id")
-	base := r.URL.Query().Get("base")
-	path := r.URL.Query().Get("path")
-	d, err := s.tasks.GitBranchDiffFile(r.Context(), taskID, base, path)
+// reviewIgnoreDTO 项目屏蔽规则请求/响应体（契约 §2.5.3）。
+type reviewIgnoreDTO struct {
+	Patterns []string `json:"patterns"`
+}
+
+// handleReviewIgnoreGet GET /api/v1/projects/{id}/review-ignore。
+func (s *Server) handleReviewIgnoreGet(w http.ResponseWriter, r *http.Request) {
+	patterns, err := s.tasks.GetReviewIgnorePatterns(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeApiError(w, mapTaskErr(err))
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(d)
+	writeJSONBody(w, http.StatusOK, reviewIgnoreDTO{Patterns: patterns})
 }
 
-// parseUntrackedParam 解析 untracked 查询参数。值域：absent / "0" / "1"。
-// absent → false；present 且单值 "0"/"1" → 对应 bool；空值、其他值、重复参数 → invalid_input。
-// 用 r.URL.Query()["untracked"] 区分 absent 与显式空值（Get 无法区分 ?untracked= 与不存在）。
-func parseUntrackedParam(r *http.Request) (bool, *ApiError) {
-	values, present := r.URL.Query()["untracked"]
-	if !present {
-		return false, nil // absent → false
+// handleReviewIgnorePut PUT /api/v1/projects/{id}/review-ignore：整体替换，逐行校验。
+func (s *Server) handleReviewIgnorePut(w http.ResponseWriter, r *http.Request) {
+	var req reviewIgnoreDTO
+	if err := decodeJSON(r, &req); err != nil {
+		writeApiError(w, err)
+		return
 	}
-	if len(values) != 1 {
-		return false, NewError(CodeInvalidInput, "untracked must be 0 or 1")
+	patterns, err := s.tasks.SetReviewIgnorePatterns(r.Context(), r.PathValue("id"), req.Patterns)
+	if err != nil {
+		writeApiError(w, mapTaskErr(err))
+		return
 	}
-	switch values[0] {
-	case "0":
-		return false, nil
-	case "1":
-		return true, nil
-	default:
-		return false, NewError(CodeInvalidInput, "untracked must be 0 or 1")
-	}
+	writeJSONBody(w, http.StatusOK, reviewIgnoreDTO{Patterns: patterns})
 }
 
-// handleGitCommit POST /api/v1/tasks/:id/git/commit（design.md §9/§21）。
+// humanOpDTO 人类改动待同步项（契约 §2.4.1）。diffstat 无法计算时为空串。
+type humanOpDTO struct {
+	Path        string `json:"path"`
+	OpType      string `json:"opType"`
+	DiscardMode string `json:"discardMode"`
+	Diffstat    string `json:"diffstat"`
+	UpdatedAt   int64  `json:"updatedAt"`
+}
+
+// handleHumanOpsList GET /api/v1/tasks/{id}/git/human-ops（§5.4，独立端点）。
+func (s *Server) handleHumanOpsList(w http.ResponseWriter, r *http.Request) {
+	ops, err := s.diffreview.ListHumanOps(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeApiError(w, mapDiffReviewErr(err))
+		return
+	}
+	out := make([]humanOpDTO, 0, len(ops))
+	for _, op := range ops {
+		out = append(out, humanOpDTO{
+			Path:        op.Path,
+			OpType:      op.OpType,
+			DiscardMode: op.DiscardMode,
+			Diffstat:    op.Diffstat,
+			UpdatedAt:   op.UpdatedAt,
+		})
+	}
+	writeJSONBody(w, http.StatusOK, map[string]any{"ops": out})
+}
+
+// humanOpsClearReq DELETE /git/human-ops 可选请求体；缺失或 paths 为空 = 清空全部。
+type humanOpsClearReq struct {
+	Paths []string `json:"paths"`
+}
+
+// handleHumanOpsClear DELETE /api/v1/tasks/{id}/git/human-ops（忽略，不推送 AI）。204。
+func (s *Server) handleHumanOpsClear(w http.ResponseWriter, r *http.Request) {
+	var req humanOpsClearReq
+	if r.Body != nil {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			writeApiError(w, NewError(CodeInvalidInput, "invalid JSON body"))
+			return
+		}
+	}
+	if err := s.diffreview.ClearHumanOps(r.Context(), r.PathValue("id"), req.Paths); err != nil {
+		writeApiError(w, mapDiffReviewErr(err))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleGitCommit POST /api/v1/tasks/:id/git/commit（低频兜底保留）。
 // body: {"message","paths"}；空 paths=全部。git 错误原样透传 stderr。
-// 经 TaskManager.GitCommit 持任务锁；message 空→invalid_input（422）。
 func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	var req gitCommitReq
@@ -155,9 +209,7 @@ func (s *Server) handleGitCommit(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// handleGitPush POST /api/v1/tasks/:id/git/push（design.md §9/§21）。
-// 执行 git push -u origin <branch>，MUST NOT force-push。git 错误原样透传 stderr。
-// 经 TaskManager.GitPush 持任务锁。
+// handleGitPush POST /api/v1/tasks/:id/git/push。执行 git push -u origin <branch>，MUST NOT force-push。
 func (s *Server) handleGitPush(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	if err := s.tasks.GitPush(r.Context(), taskID); err != nil {
@@ -197,7 +249,7 @@ func (s *Server) handleGitFileRead(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleGitFileWrite POST /api/v1/tasks/{id}/git/file（独占 wire 上限 4MiB，D8）。
-// 解码成功后调用 service.WriteFile（3.10 领域格式校验 + 冲突检查 + 写盘 9 步）。
+// 解码成功后调用 service.WriteFile（领域格式校验 + 冲突检查 + 写盘 + 人类改动记账）。
 func (s *Server) handleGitFileWrite(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	var req fileEditWriteReq

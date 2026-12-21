@@ -10,9 +10,9 @@ import { mount, stubMatchMedia } from './cm-test-env';
 
 vi.mock('../api', () => ({
   api: {
+    lspStatus: vi.fn(async () => ({ status: 'idle' })),
     gitStatus: vi.fn(),
     gitDiff: vi.fn(),
-    gitCommit: vi.fn(),
     gitPush: vi.fn(),
     reportActivity: vi.fn(),
   },
@@ -33,14 +33,11 @@ const gitDiffMock = vi.mocked(api.gitDiff);
 function makeEntry(path: string, over: Partial<GitFileEntry>): GitFileEntry {
   return {
     path,
-    x: 'M',
-    y: ' ',
-    staged: false,
-    unstaged: true,
-    untracked: false,
+    committedAhead: false,
     additions: 1,
     deletions: 1,
     isBinary: false,
+    reviewState: 'unreviewed',
     ...over,
   };
 }
@@ -56,6 +53,8 @@ function makeDiff(oldContent: string, newContent: string): GitDiffResult {
     newMode: newContent !== '' ? '100644' : '',
     isBinary: false,
     truncated: false,
+    fingerprint: 'fp',
+    reviewState: 'unreviewed',
   };
 }
 
@@ -96,13 +95,13 @@ describe('GitPanel diff 区域（CodeMirror merge 集成）', () => {
     vi.clearAllMocks();
     stubMatchMedia(false); // 宽屏默认并排
     gitStatusMock.mockResolvedValue({
-      branch: 'main',
+      branch: 'main', masterAvailable: true, masterRef: '', masterShortOid: '',
       files: [
-        makeEntry('src/a.txt', { staged: true, unstaged: false }),
+        makeEntry('src/a.txt', {}),
         makeEntry('src/b.txt', {}),
       ],
     });
-    gitDiffMock.mockImplementation((_taskID, _ref, path) => {
+    gitDiffMock.mockImplementation((_taskID, path) => {
       if (path === 'src/a.txt') return Promise.resolve(makeDiff('a-old\n', 'a-new\n'));
       return Promise.resolve(makeDiff('b-old\n', 'b-new\n'));
     });
@@ -113,7 +112,7 @@ describe('GitPanel diff 区域（CodeMirror merge 集成）', () => {
     await until(() => container.querySelectorAll('.git-file-path').length === 2);
     clickFile(container, 'src/a.txt');
     await until(() => container.querySelectorAll('.cm-editor').length === 2);
-    expect(gitDiffMock).toHaveBeenCalledWith('t1', 'HEAD', 'src/a.txt', false);
+    expect(gitDiffMock).toHaveBeenCalledWith('t1', 'src/a.txt', 'task');
     expect(container.textContent).toContain('a-old');
     unmount();
   });
@@ -180,7 +179,7 @@ describe('GitPanel diff 区域（CodeMirror merge 集成）', () => {
   it('请求乱序防护：晚到的旧响应不覆盖最新文件 diff（I2）', async () => {
     const dA = deferred<GitDiffResult>();
     const dB = deferred<GitDiffResult>();
-    gitDiffMock.mockImplementation((_t, _r, path) => (path === 'src/a.txt' ? dA.promise : dB.promise));
+    gitDiffMock.mockImplementation((_t, path) => (path === 'src/a.txt' ? dA.promise : dB.promise));
     const { container, unmount } = mount(<GitPanel taskID="t1" active />);
     await until(() => container.querySelectorAll('.git-file-path').length === 2);
 
@@ -210,7 +209,7 @@ describe('GitPanel diff 区域（CodeMirror merge 集成）', () => {
   it('请求乱序防护：晚到的旧失败不写 diffError（I2）', async () => {
     const dA = deferred<GitDiffResult>();
     const dB = deferred<GitDiffResult>();
-    gitDiffMock.mockImplementation((_t, _r, path) => (path === 'src/a.txt' ? dA.promise : dB.promise));
+    gitDiffMock.mockImplementation((_t, path) => (path === 'src/a.txt' ? dA.promise : dB.promise));
     const { container, unmount } = mount(<GitPanel taskID="t1" active />);
     await until(() => container.querySelectorAll('.git-file-path').length === 2);
 

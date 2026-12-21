@@ -196,6 +196,41 @@ func (a *StoreAdapter) ReserveShellNumber(ctx context.Context, taskID string, mi
 	return a.db.ReserveShellNumber(ctx, taskID, minNext)
 }
 
+// ListDiffReviewedFiles 委托 store 列出 scope 下盖章记录（docs/review-mode-p0-contract.md §1.1）。
+func (a *StoreAdapter) ListDiffReviewedFiles(ctx context.Context, taskID, scope string) ([]DiffReviewedRow, error) {
+	rows, err := a.db.ListDiffReviewedFiles(ctx, taskID, scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DiffReviewedRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, DiffReviewedRow{Path: r.Path, Fingerprint: r.Fingerprint, WorktreeStat: r.WorktreeStat, WorktreeDigest: r.WorktreeDigest})
+	}
+	return out, nil
+}
+
+// UpsertDiffReviewedFile 委托 store 写入盖章记录。
+func (a *StoreAdapter) UpsertDiffReviewedFile(ctx context.Context, taskID, scope string, r DiffReviewedRow) error {
+	return a.db.UpsertDiffReviewedFile(ctx, taskID, scope, store.DiffReviewedRow{Path: r.Path, Fingerprint: r.Fingerprint, WorktreeStat: r.WorktreeStat, WorktreeDigest: r.WorktreeDigest})
+}
+
+// DeleteDiffReviewedFile 委托 store 删除盖章记录。
+func (a *StoreAdapter) DeleteDiffReviewedFile(ctx context.Context, taskID, scope, path string) error {
+	return a.db.DeleteDiffReviewedFile(ctx, taskID, scope, path)
+}
+
+func (a *StoreAdapter) ListReviewIgnorePatterns(ctx context.Context, projectID string) ([]string, error) {
+	return a.db.ListReviewIgnorePatterns(ctx, projectID)
+}
+
+func (a *StoreAdapter) ApplyDiffDiscard(ctx context.Context, taskID, path, mode string, baselineZlib []byte, beforeHash, diffstat string) (int64, error) {
+	return a.db.ApplyDiffDiscard(ctx, taskID, path, mode, baselineZlib, beforeHash, diffstat)
+}
+
+func (a *StoreAdapter) ReplaceReviewIgnorePatterns(ctx context.Context, projectID string, patterns []string) error {
+	return a.db.ReplaceReviewIgnorePatterns(ctx, projectID, patterns)
+}
+
 // --- 生命周期配置（design.md §2.1） ---
 
 func (a *StoreAdapter) GetLifecycleConfig(ctx context.Context, projectID string) (LifecycleConfigRow, error) {

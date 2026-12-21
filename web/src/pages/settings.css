@@ -143,8 +143,234 @@
   color: var(--term-muted);
 }
 
+/* ============ 资源子标签：进程内存 / CPU（紧凑分组表格） ============ */
+.resource-head { align-items: flex-start; gap: 16px; }
+.resource-head > div { flex: 1; min-width: 0; }
+.resource-head .btn { flex: none; }
+.resource-description { margin: 4px 0 0; font-size: 12.5px; }
+.resource-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-size: 11.5px;
+}
+.resource-notice {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in oklch, var(--warn) 35%, var(--border));
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12px;
+}
+.resource-summary {
+  display: flex;
+  align-items: flex-end;
+  gap: 24px;
+  margin-top: 16px;
+  padding: 0 2px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.resource-summary-primary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.resource-summary-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.resource-summary-value {
+  font-family: var(--font-mono);
+  font-size: 34px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+}
+.resource-summary-secondary {
+  display: flex;
+  gap: 32px;
+  margin: 0 0 2px auto;
+}
+.resource-summary-secondary > div { text-align: right; }
+.resource-summary-secondary dt {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.resource-summary-secondary dd {
+  margin: 4px 0 0;
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.memory-trend { margin: 16px 0; }
+.memory-trend-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.memory-trend-head h3 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.memory-trend-note { font-size: 11px; }
+.memory-trend-plot {
+  position: relative;
+  margin-top: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in oklch, var(--surface) 72%, transparent);
+}
+.memory-trend-max {
+  position: absolute;
+  z-index: 1;
+  top: 5px;
+  left: 12px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.memory-trend-svg {
+  display: block;
+  width: 100%;
+  height: 104px;
+}
+.memory-trend-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+  opacity: 0.72;
+}
+.memory-trend-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.memory-trend-latest,
+.memory-trend-isolated {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 1;
+}
+.memory-trend-hit {
+  fill: transparent;
+  cursor: crosshair;
+}
+.memory-trend-cursor {
+  stroke: var(--accent);
+  stroke-width: 1;
+  opacity: 0.55;
+  pointer-events: none;
+}
+.memory-trend-x-axis {
+  position: relative;
+  height: 18px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.memory-trend-x-axis span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+.memory-trend-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 123px;
+  margin-top: 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: color-mix(in oklch, var(--surface) 60%, transparent);
+  font-size: 12px;
+}
+.resource-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.resource-table {
+  width: 100%;
+  min-width: 600px;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.resource-table th,
+.resource-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+.resource-table thead th {
+  background: var(--surface);
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.resource-table thead th:nth-child(2),
+.resource-table thead th:nth-child(3),
+.resource-table thead th:nth-child(4) { text-align: right; }
+.resource-table tbody th { font-weight: 400; }
+.resource-table tbody tr:last-child > * { border-bottom: none; }
+.resource-number {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right !important;
+  white-space: nowrap;
+}
+.resource-process-name { padding-left: 18px !important; }
+.resource-command-name {
+  width: 44%;
+  max-width: 360px;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resource-group-row th {
+  background: var(--surface);
+  color: var(--fg);
+  font-weight: 600 !important;
+}
+.resource-group-hint {
+  margin-left: 12px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.resource-empty-row { color: var(--muted); }
+.resource-status { white-space: nowrap; }
+.resource-status-running { color: var(--success); }
+.resource-status-error { color: var(--danger); }
+.resource-status-muted { color: var(--muted); }
+.resource-table tfoot th,
+.resource-table tfoot td {
+  border-top: 1px solid var(--border-strong);
+  border-bottom: none;
+  background: var(--surface);
+  font-weight: 600;
+}
+.resource-footnote { margin: 8px 0 0; font-size: 11px; }
+
 /* ============ 响应式 ============ */
 @media (max-width: 767px) {
+  .resource-summary { gap: 16px; }
+  .resource-summary-value { font-size: 30px; }
+  .resource-summary-secondary { gap: 18px; }
+  .memory-trend-head { align-items: flex-start; }
+  .memory-trend-note { text-align: right; }
   .cfg-split {
     flex-direction: column;
   }

@@ -210,22 +210,57 @@ export interface ActiveSessionItem {
   attention?: Attention;
 }
 
-/** GET /tasks/:id/git/status 文件条目。x/y 为 git status --short 双字母状态码。 */
+/** diff 审阅三态（review-mode P0 契约 §2.1）。 */
+export type ReviewState = 'unreviewed' | 'reviewed' | 'outdated';
+
+/** 审阅视图/作用域（契约 §2.2）：task=任务变更（merge-base→工作区），working=未提交（HEAD→工作区）；
+ *  master=与 master 对比（master 类分支当前 tip→工作区，master-view 契约 M1）。 */
+export type ReviewScope = 'task' | 'working' | 'master';
+
+/** GET /tasks/:id/git/status 文件条目（契约 §2.4.1）：每路径唯一一行。
+ *  committedAhead 仅 view=task 有意义：HEAD blob 与 merge-base blob 不同。 */
 export interface GitFileEntry {
   path: string;
-  x: string;
-  y: string;
-  staged: boolean;
-  unstaged: boolean;
-  untracked: boolean;
   additions: number;
   deletions: number;
   isBinary: boolean;
+  reviewState: ReviewState;
+  committedAhead: boolean;
 }
 
+/** GET /tasks/:id/git/status 响应：三字段每个视图均返回（master-view M1）。
+ *  masterAvailable=false（仓库无 master/main 基线）时 masterRef/masterShortOid 为空串；
+ *  masterRef 为实际解析到的全限定 ref（如 refs/remotes/origin/master），展示时取短名。 */
 export interface GitStatus {
   branch: string;
   files: GitFileEntry[];
+  masterAvailable: boolean;
+  masterRef: string;
+  masterShortOid: string;
+}
+
+/** POST /tasks/:id/git/discard 响应（契约 §2.4.1）。 */
+export interface GitDiscardResult {
+  mode: 'restore' | 'delete';
+  clearedAnnotations: number;
+}
+
+/** GET /tasks/:id/git/human-ops 条目（契约 §2.4.1）：diffstat 无法计算时为空串。 */
+export interface HumanOp {
+  path: string;
+  opType: 'edit' | 'discard';
+  discardMode: '' | 'restore' | 'delete';
+  diffstat: string;
+  updatedAt: number;
+}
+
+export interface HumanOpsResult {
+  ops: HumanOp[];
+}
+
+/** 项目级文件屏蔽规则（契约 §2.5.3）：逐行 gitignore 子集 glob。 */
+export interface ReviewIgnoreResult {
+  patterns: string[];
 }
 
 /** GET /tasks/:id/git/diff 响应（codemirror-git-diff spec「文件 diff 查看」）。
@@ -242,21 +277,19 @@ export interface GitDiffResult {
   newMode: string;
   isBinary: boolean;
   truncated: boolean;
+  /** 当前条目视图指纹（review-mode P0 契约 §1.2），作为 PUT reviewed 的 expectedFingerprint。 */
+  fingerprint: string;
+  reviewState: ReviewState;
 }
 
-/** GET /tasks/:id/git/branch-diff/files 条目（git-page-enhancements D2/D3）。 */
-export interface GitBranchDiffFileEntry {
+/** GET /tasks/:id/git/files 条目（review-mode P0 契约 §2.3）：浏览模式全仓路径，无审阅语义。 */
+export interface GitRepoFileEntry {
   path: string;
-  additions: number;
-  deletions: number;
-  isBinary: boolean;
 }
 
-/** GET /tasks/:id/git/branch-diff/files 响应：baseRef 为用户输入原值；
- *  MUST NOT 携带 headOID/mergeBaseOID 等裸 OID 字段（D2 信任边界）。 */
-export interface GitBranchDiffFilesResult {
-  baseRef: string;
-  files: GitBranchDiffFileEntry[];
+/** GET /tasks/:id/git/files 响应：已跟踪 + 未跟踪非忽略文件，合并排序。 */
+export interface GitRepoFilesResult {
+  files: GitRepoFileEntry[];
 }
 
 export interface EnvVar {
@@ -459,6 +492,79 @@ export interface NotificationIntent {
 // 与 internal/api/annotations.go、git.go 的 DTO 逐字对齐，字段一律 camelCase） ----------
 
 /** 批注锚定侧（annotationDTO.side）。 */
+/** 语义高亮归一化类别（后端 legend 归一化唯一契约；CSS 侧 `.sem-tok.sem-<category>` 与 `--sem-<category>` 同名）。 */
+export const SEMANTIC_TOKEN_CATEGORIES = [
+  'funcDecl',
+  'methodDecl',
+  'funcCall',
+  'methodCall',
+  'type',
+  'interfaceType',
+  'builtinType',
+  'field',
+  'param',
+  'paramDecl',
+  'const',
+  'constDecl',
+  'namespace',
+  'variable',
+] as const;
+export type SemanticTokenCategory = (typeof SEMANTIC_TOKEN_CATEGORIES)[number];
+
+export type LspNavUsageKind = 'call' | 'write' | 'read' | 'impl' | 'decl';
+export type LspNavSymbolKind = 'func' | 'method' | 'field' | 'var' | 'const' | 'type' | 'interface';
+
+/** 符号跳转落点（后端冻结形状）：line/character 为 0-based UTF-16；external=true 时 path 为空、externalPath 为绝对路径；
+ *  库内条目 externalPath 为空串；usageKind 缺省表示库外或无法分类。 */
+export interface LspNavLocation {
+  path: string;
+  line: number;
+  character: number;
+  external: boolean;
+  externalPath?: string;
+  usageKind?: LspNavUsageKind;
+  generated?: boolean;
+  /** 该行文本（trim 后截断约 120 字符；库外条目为空串）：仅用法列表展示，空串不渲染。 */
+  preview?: string;
+}
+
+/** GET /api/v1/tasks/{id}/lsp/navigate：非 ok 时其余字段可省略。
+ *  status=ok 且 kind=definition 时 target 可能为 null（点击非标识符），前端静默不动作；
+ *  installHint 为后端可选增量，当前前端不展示（unavailable/unsupported 保持静默）。 */
+export interface LspNavigateResponse {
+  status: 'ok' | 'warming' | 'unavailable' | 'unsupported';
+  kind?: 'definition' | 'references';
+  target?: LspNavLocation | null;
+  references?: LspNavLocation[];
+  symbolKind?: LspNavSymbolKind;
+  excludedTestCount?: number;
+  excludedGeneratedCount?: number;
+  truncated?: boolean;
+  installHint?: string;
+  /** 点击位置的 gopls hover（签名 + 文档注释，markdown 或纯文本）；后端 omitempty，可缺省。 */
+  hover?: { contents: string };
+}
+
+/** GET /api/v1/tasks/{id}/lsp/status：idle=未启动过（非错误）；warming=冷启动在途；
+ *  ready=可用；unavailable=未安装/熔断/崩溃（detail/installHint 可缺省）。 */
+export interface LspStatusResponse {
+  status: 'idle' | 'warming' | 'ready' | 'unavailable';
+  detail?: string;
+  installHint?: string;
+}
+
+/** GET /api/v1/tasks/{id}/lsp/semantic-tokens?path=<p>（后端冻结形状，非 ok 时其余字段可省略）。 */
+export interface LspSemanticTokensResponse {
+  status: 'ok' | 'warming' | 'unavailable' | 'unsupported';
+  /** SHA-256 小写 hex：UTF-8 字节，输入为 fileedit 规范化后的文档文本（CRLF/CR→\n、去 BOM）。 */
+  contentHash: string;
+  /** legend 为归一化类别名数组（类别名即 SEMANTIC_TOKEN_CATEGORIES 之一）。 */
+  legend: string[];
+  /** 扁平 4 元组：每 token 4 个整数 [deltaLine, deltaStartChar, length, categoryIndex]（UTF-16 坐标，无 modifiers）。
+   *  categoryIndex 为 legend 下标。 */
+  data: number[];
+}
+
 export type DiffSide = 'old' | 'new';
 
 /** 换行风格（diffreview.LineEnding）。 */
@@ -479,8 +585,6 @@ export interface Annotation {
   id: string;
   path: string;
   side: DiffSide;
-  ref: string;
-  untracked: boolean;
   startLine: number;
   endLine: number;
   snapshotStartLine: number;
@@ -499,8 +603,6 @@ export interface SubmissionItem {
   annotationId: string;
   path: string;
   side: DiffSide;
-  ref: string;
-  untracked: boolean;
   startLine: number;
   endLine: number;
   snapshotStartLine: number;
@@ -540,8 +642,6 @@ export interface AnnotationsListResponse {
 export interface AnnotationCreateInput {
   path: string;
   side: DiffSide;
-  ref: string;
-  untracked: boolean;
   startLine: number;
   endLine: number;
   snapshotStartLine: number;
@@ -549,6 +649,9 @@ export interface AnnotationCreateInput {
   snapshot: string;
   comment: string;
 }
+
+/** 提交类型（契约 §2.4.1）：review 缺省；commit/human_ops 允许零批注。 */
+export type SubmissionType = 'review' | 'commit' | 'human_ops';
 
 /** 提交批次条目（submissionItemReq）：id + revision（1..MaxInt64 JSON 整数）。 */
 export interface SubmissionAnnotationRef {

@@ -796,7 +796,7 @@ export function TaskWorkbenchPage({
                 className={`tab ${tab === GIT_TAB ? 'tab-active' : ''}`}
                 onClick={() => switchTab(GIT_TAB)}
               >
-                Git
+                Review
               </button>
             )}
             <button
@@ -878,10 +878,11 @@ export function TaskWorkbenchPage({
           {visited.has(GIT_TAB) && !isGitless && (
             <div className={`pane pane-scroll ${tab === GIT_TAB ? '' : 'pane-hidden'}`}>
               <GitPanel
+                key={taskID}
                 taskID={taskID}
+                projectID={task?.project_id ?? ''}
                 active={tab === GIT_TAB}
                 agentBusy={task?.agentStatus === 'busy' || task?.agentStatus === 'retry'}
-                baseRef={task?.base_ref ?? ''}
               />
             </div>
           )}

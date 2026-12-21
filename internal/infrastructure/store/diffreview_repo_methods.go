@@ -21,8 +21,6 @@ func annotationRowToRecord(r DiffAnnotationRow) diffreview.DiffAnnotationRecord 
 		TaskID:            r.TaskID,
 		Path:              r.Path,
 		Side:              r.Side,
-		Ref:               r.Ref,
-		Untracked:         r.Untracked,
 		StartLine:         r.StartLine,
 		EndLine:           r.EndLine,
 		SnapshotStartLine: r.SnapshotStartLine,
@@ -45,6 +43,7 @@ func submissionRowToRecord(r DiffReviewSubmissionRow) diffreview.DiffReviewSubmi
 		Seq:             r.Seq,
 		ID:              r.ID,
 		TaskID:          r.TaskID,
+		Kind:            r.Kind,
 		Status:          r.Status,
 		TargetSessionID: r.TargetSessionID,
 		MessageID:       r.MessageID,
@@ -65,8 +64,6 @@ func itemRowToRecord(r DiffReviewSubmissionItemRow) diffreview.DiffReviewSubmiss
 		AnnotationRevision: r.AnnotationRevision,
 		Path:               r.Path,
 		Side:               r.Side,
-		Ref:                r.Ref,
-		Untracked:          r.Untracked,
 		StartLine:          r.StartLine,
 		EndLine:            r.EndLine,
 		SnapshotStartLine:  r.SnapshotStartLine,
@@ -82,8 +79,6 @@ func (a *DiffReviewRepoAdapter) CreateDiffAnnotation(ctx context.Context, in dif
 		TaskID:            in.TaskID,
 		Path:              in.Path,
 		Side:              in.Side,
-		Ref:               in.Ref,
-		Untracked:         in.Untracked,
 		StartLine:         in.StartLine,
 		EndLine:           in.EndLine,
 		SnapshotStartLine: in.SnapshotStartLine,
@@ -150,8 +145,6 @@ func (a *DiffReviewRepoAdapter) CreateDiffReviewSubmission(ctx context.Context, 
 			AnnotationRevision: it.AnnotationRevision,
 			Path:               it.Path,
 			Side:               it.Side,
-			Ref:                it.Ref,
-			Untracked:          it.Untracked,
 			StartLine:          it.StartLine,
 			EndLine:            it.EndLine,
 			SnapshotStartLine:  it.SnapshotStartLine,
@@ -159,11 +152,22 @@ func (a *DiffReviewRepoAdapter) CreateDiffReviewSubmission(ctx context.Context, 
 			Comment:            it.Comment,
 		}
 	}
+	ops := make([]DiffReviewSubmissionOpRow, len(in.Ops))
+	for i, op := range in.Ops {
+		ops[i] = DiffReviewSubmissionOpRow{
+			Path:        op.Path,
+			OpType:      op.OpType,
+			DiscardMode: op.DiscardMode,
+			OpRevision:  op.OpRevision,
+			Diffstat:    op.Diffstat,
+		}
+	}
 	stored, err := a.q.CreateDiffReviewSubmission(ctx, CreateDiffReviewSubmissionInput{
 		Submission: DiffReviewSubmissionRow{
 			Seq:             in.Submission.Seq,
 			ID:              in.Submission.ID,
 			TaskID:          in.Submission.TaskID,
+			Kind:            in.Submission.Kind,
 			Status:          in.Submission.Status,
 			TargetSessionID: in.Submission.TargetSessionID,
 			MessageID:       in.Submission.MessageID,
@@ -174,11 +178,18 @@ func (a *DiffReviewRepoAdapter) CreateDiffReviewSubmission(ctx context.Context, 
 			CreatedAt:       in.Submission.CreatedAt,
 		},
 		Items: items,
+		Ops:   ops,
 	})
 	if err != nil {
 		// F6：事务内 revision 复核 sentinel 映射为 domain ErrRevisionConflict。
 		if errors.Is(err, ErrDiffReviewRevisionConflict) {
 			return diffreview.DiffReviewSubmissionRecord{}, diffreview.ErrRevisionConflict
+		}
+		if errors.Is(err, ErrDiffReviewHumanOpsChanged) {
+			return diffreview.DiffReviewSubmissionRecord{}, diffreview.ErrHumanOpsChanged
+		}
+		if errors.Is(err, ErrDiffReviewNoHumanOps) {
+			return diffreview.DiffReviewSubmissionRecord{}, diffreview.ErrNoHumanOps
 		}
 		return diffreview.DiffReviewSubmissionRecord{}, err
 	}
@@ -299,4 +310,80 @@ func (a *DiffReviewRepoAdapter) DeleteDiffReviewSubmission(ctx context.Context, 
 // ConvergeDiffReviewOnStartup 调 store 原语（单事务 sending→delivery_unknown + 固定 error）。
 func (a *DiffReviewRepoAdapter) ConvergeDiffReviewOnStartup(ctx context.Context) (int64, error) {
 	return a.q.ConvergeDiffReviewOnStartup(ctx)
+}
+
+// ListDiffHumanOps 调 store 原语，映射行→domain 记录。
+func (a *DiffReviewRepoAdapter) ListDiffHumanOps(ctx context.Context, taskID string) ([]diffreview.DiffHumanOpRecord, error) {
+	rows, err := a.q.ListDiffHumanOps(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]diffreview.DiffHumanOpRecord, len(rows))
+	for i, r := range rows {
+		out[i] = humanOpRowToRecord(r)
+	}
+	return out, nil
+}
+
+// FoldDiffHumanEdit 调 store 原语（单事务读-改-写），在 domain 与 store 行之间逐字段映射。
+func (a *DiffReviewRepoAdapter) FoldDiffHumanEdit(ctx context.Context, taskID, path string, fold func(cur diffreview.DiffHumanOpRecord, found bool) (next diffreview.DiffHumanOpRecord, keep bool, err error)) error {
+	return a.q.FoldDiffHumanEdit(ctx, taskID, path, func(cur DiffHumanOpRow, found bool) (next DiffHumanOpRow, keep bool, err error) {
+		rec, keep, err := fold(humanOpRowToRecord(cur), found)
+		if err != nil {
+			return DiffHumanOpRow{}, false, err
+		}
+		return humanOpRecordToRow(rec), keep, nil
+	})
+}
+
+func humanOpRowToRecord(r DiffHumanOpRow) diffreview.DiffHumanOpRecord {
+	return diffreview.DiffHumanOpRecord{
+		Path:         r.Path,
+		OpType:       r.OpType,
+		DiscardMode:  r.DiscardMode,
+		BaselineZlib: r.BaselineZlib,
+		BeforeHash:   r.BeforeHash,
+		AfterHash:    r.AfterHash,
+		Revision:     r.Revision,
+		UpdatedAt:    r.UpdatedAt,
+		Diffstat:     r.Diffstat,
+	}
+}
+
+func humanOpRecordToRow(r diffreview.DiffHumanOpRecord) DiffHumanOpRow {
+	return DiffHumanOpRow{
+		Path:         r.Path,
+		OpType:       r.OpType,
+		DiscardMode:  r.DiscardMode,
+		BaselineZlib: r.BaselineZlib,
+		BeforeHash:   r.BeforeHash,
+		AfterHash:    r.AfterHash,
+		Revision:     r.Revision,
+		UpdatedAt:    r.UpdatedAt,
+		Diffstat:     r.Diffstat,
+	}
+}
+
+// ListDiffReviewInFlightOps 调 store 原语，映射在途提交内的人类改动快照。
+func (a *DiffReviewRepoAdapter) ListDiffReviewInFlightOps(ctx context.Context, taskID string) ([]diffreview.DiffReviewSubmissionOpRecord, error) {
+	rows, err := a.q.ListInFlightDiffReviewOps(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]diffreview.DiffReviewSubmissionOpRecord, len(rows))
+	for i, r := range rows {
+		out[i] = diffreview.DiffReviewSubmissionOpRecord{
+			Path:        r.Path,
+			OpType:      r.OpType,
+			DiscardMode: r.DiscardMode,
+			OpRevision:  r.OpRevision,
+			Diffstat:    r.Diffstat,
+		}
+	}
+	return out, nil
+}
+
+// DeleteDiffHumanOps 调 store 原语（paths 为空清空全部）。
+func (a *DiffReviewRepoAdapter) DeleteDiffHumanOps(ctx context.Context, taskID string, paths []string) error {
+	return a.q.DeleteDiffHumanOps(ctx, taskID, paths)
 }

@@ -18,6 +18,13 @@ import (
 	"strings"
 )
 
+// 提交类型（契约 §5.4）：review 批注+顺带 ops；commit 通知 AI 提交+顺带 ops；human_ops 纯同步。
+const (
+	SubmissionKindReview   = "review"
+	SubmissionKindCommit   = "commit"
+	SubmissionKindHumanOps = "human_ops"
+)
+
 // SubmissionItemRequest 为提交请求中的单条批注引用（design.md D8：{id, revision}）。
 type SubmissionItemRequest struct {
 	ID       string
@@ -25,8 +32,10 @@ type SubmissionItemRequest struct {
 }
 
 // CreateSubmissionRequest 为提交请求入参（design.md D8：{annotations: [{id, revision}], note}）。
+// Kind 缺省为 review（契约 §2.4.1）。
 type CreateSubmissionRequest struct {
 	TaskID      string
+	Kind        string
 	Annotations []SubmissionItemRequest
 	Note        string
 }
@@ -60,6 +69,9 @@ type SubmissionPartitions struct {
 //
 // messageID（design.md D1）= "msg_" + submission UUID 去连字符小写，生成一次持久化。
 func (s *Service) CreateSubmission(ctx context.Context, req CreateSubmissionRequest) (DiffReviewSubmissionRecord, []DiffReviewSubmissionItemRecord, error) {
+	if req.Kind == "" {
+		req.Kind = SubmissionKindReview
+	}
 	// F8：纯领域校验先于任何 port 调用（D8 共用校验：纯 DTO 校验置于 port 调用前）。
 	if err := validateSubmissionRequest(req); err != nil {
 		return DiffReviewSubmissionRecord{}, nil, err
@@ -113,7 +125,22 @@ func (s *Service) CreateSubmission(ctx context.Context, req CreateSubmissionRequ
 	// 7. payload 组装（批注快照即完整内容：不读取 diff、不附加相关 diff/Context 段，
 	// 行号高效格式 Q(path):start-end，用户决策；D9 统一省略规则 + 窗口校验，
 	// 不自洽 → ErrInvalidSnapshotWindow，零副作用）。
-	result, err := assemblePayloadFromAnnotations(selected, req.Note)
+	ops, humanSection, err := s.collectHumanOps(ctx, req.TaskID)
+	if err != nil {
+		return DiffReviewSubmissionRecord{}, nil, err
+	}
+	if req.Kind == SubmissionKindHumanOps && len(ops) == 0 {
+		// 无待同步项：若已有在途（queued/sending）同步则明确提示「同步进行中」，而非「无改动」。
+		inFlight, err := s.repo.ListDiffReviewInFlightOps(ctx, req.TaskID)
+		if err != nil {
+			return DiffReviewSubmissionRecord{}, nil, err
+		}
+		if len(inFlight) > 0 {
+			return DiffReviewSubmissionRecord{}, nil, ErrHumanOpsInFlight
+		}
+		return DiffReviewSubmissionRecord{}, nil, ErrNoHumanOps
+	}
+	result, err := assemblePayloadFromAnnotations(selected, req.Note, req.Kind, humanSection)
 	if err != nil {
 		return DiffReviewSubmissionRecord{}, nil, err
 	}
@@ -128,6 +155,7 @@ func (s *Service) CreateSubmission(ctx context.Context, req CreateSubmissionRequ
 	sub := DiffReviewSubmissionRecord{
 		ID:              submissionID,
 		TaskID:          req.TaskID,
+		Kind:            req.Kind,
 		Status:          "queued",
 		TargetSessionID: snap.AnchorSessionID,
 		MessageID:       messageID,
@@ -142,6 +170,7 @@ func (s *Service) CreateSubmission(ctx context.Context, req CreateSubmissionRequ
 	stored, err := s.repo.CreateDiffReviewSubmission(ctx, CreateDiffReviewSubmissionInput{
 		Submission: sub,
 		Items:      items,
+		Ops:        ops,
 	})
 	if err != nil {
 		return DiffReviewSubmissionRecord{}, nil, err
@@ -244,8 +273,14 @@ func (s *Service) DeleteSubmission(ctx context.Context, taskID, submissionID str
 //   - revision 1..MaxInt64（D8，JSON 整数范围失败在任何 task/store/diff 读取前返回 invalid_input）。
 //   - note ≤65536 UTF-8 bytes（D8）。
 func validateSubmissionRequest(req CreateSubmissionRequest) error {
-	if len(req.Annotations) == 0 {
-		return ErrEmptySubmission
+	switch req.Kind {
+	case SubmissionKindReview:
+		if len(req.Annotations) == 0 {
+			return ErrEmptySubmission
+		}
+	case SubmissionKindCommit, SubmissionKindHumanOps:
+	default:
+		return ErrInvalidSubmissionKind
 	}
 	if len(req.Annotations) > maxSubmissionAnnotations {
 		return ErrTooManyAnnotations
@@ -334,8 +369,6 @@ func buildSubmissionItems(submissionID string, anns []DiffAnnotationRecord) []Di
 			AnnotationRevision: a.Revision,
 			Path:               a.Path,
 			Side:               a.Side,
-			Ref:                a.Ref,
-			Untracked:          a.Untracked,
 			StartLine:          a.StartLine,
 			EndLine:            a.EndLine,
 			SnapshotStartLine:  a.SnapshotStartLine,

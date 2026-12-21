@@ -1,5 +1,6 @@
 import type { Extension } from '@codemirror/state';
 import { StreamLanguage } from '@codemirror/language';
+import { withDarculaGoHighlighting } from './go-darcula';
 
 /**
  * 从 git path 提取小写扩展名（含前导点），作为语言映射表的键
@@ -19,8 +20,12 @@ const languageLoaders: Record<string, () => Promise<Extension>> = {
   '.json': async () => (await import('@codemirror/lang-json')).json(),
   '.yaml': async () => (await import('@codemirror/lang-yaml')).yaml(),
   '.yml': async () => (await import('@codemirror/lang-yaml')).yaml(),
-  // Go 无官方 lezer 语言包，走 legacy stream parser（design D7）。
-  '.go': async () => StreamLanguage.define((await import('@codemirror/legacy-modes/mode/go')).go),
+  // Go 无官方 lezer 语言包，走 legacy stream parser（design D7）；
+  // 轻量词法包装补函数、类型与局部变量 token（Material Deep Ocean 语义前景色）。
+  '.go': async () => {
+    const { go } = await import('@codemirror/legacy-modes/mode/go');
+    return StreamLanguage.define(withDarculaGoHighlighting(go));
+  },
   '.js': async () => (await import('@codemirror/lang-javascript')).javascript(),
   '.jsx': async () => (await import('@codemirror/lang-javascript')).javascript({ jsx: true }),
   '.ts': async () => (await import('@codemirror/lang-javascript')).javascript({ typescript: true }),

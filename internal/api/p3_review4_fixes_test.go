@@ -201,24 +201,39 @@ func (f *fakeTaskBackend) ListProjectTaskSummaries(ctx context.Context) ([]appli
 }
 
 // Git 默认实现（noop / 零值）：git API 测试在 gitTaskBackend / mockGitBackend 中覆盖。
-func (f *fakeTaskBackend) GitStatus(ctx context.Context, taskID string) (application.GitStatusDTO, error) {
+func (f *fakeTaskBackend) GitStatus(ctx context.Context, taskID, scope string) (application.GitStatusDTO, error) {
 	return application.GitStatusDTO{}, nil
 }
-func (f *fakeTaskBackend) GitDiff(ctx context.Context, taskID, ref, path string, untracked bool) (application.GitDiffDTO, error) {
+func (f *fakeTaskBackend) GitDiff(ctx context.Context, taskID, scope, path string) (application.GitDiffDTO, error) {
 	return application.GitDiffDTO{}, nil
+}
+func (f *fakeTaskBackend) GitDiscard(ctx context.Context, taskID, scope, path string) (application.GitDiscardDTO, error) {
+	return application.GitDiscardDTO{}, nil
+}
+func (f *fakeTaskBackend) GetReviewIgnorePatterns(ctx context.Context, projectID string) ([]string, error) {
+	return []string{}, nil
+}
+func (f *fakeTaskBackend) SetReviewIgnorePatterns(ctx context.Context, projectID string, lines []string) ([]string, error) {
+	return lines, nil
 }
 func (f *fakeTaskBackend) GitCommit(ctx context.Context, taskID, message string, paths []string) error {
 	return nil
 }
 func (f *fakeTaskBackend) GitPush(ctx context.Context, taskID string) error { return nil }
 
-// 分支对比（git-page-enhancements 2.6）默认实现（noop / 零值）：
-// 具体 API 契约由 git_api_branch_diff_test.go 注入 mockGitBackend 覆盖。
-func (f *fakeTaskBackend) GitBranchDiffFiles(ctx context.Context, taskID, base string) (application.GitBranchDiffFilesDTO, error) {
-	return application.GitBranchDiffFilesDTO{}, nil
+// 文件列表默认实现（noop / 零值）。
+func (f *fakeTaskBackend) GitFiles(_ context.Context, _ string) (application.GitFilesDTO, error) {
+	return application.GitFilesDTO{}, nil
 }
-func (f *fakeTaskBackend) GitBranchDiffFile(ctx context.Context, taskID, base, path string) (application.GitDiffDTO, error) {
-	return application.GitDiffDTO{}, nil
+
+func (f *fakeTaskBackend) MarkGitReviewed(_ context.Context, _, _, _, _ string) (application.GitReviewedDTO, error) {
+	return application.GitReviewedDTO{}, nil
+}
+
+func (f *fakeTaskBackend) UnmarkGitReviewed(_ context.Context, _, _, _ string) error { return nil }
+
+func (f *fakeTaskBackend) BatchMarkGitReviewed(_ context.Context, _, _ string, _ []string, _ bool) (application.GitReviewedBatchDTO, error) {
+	return application.GitReviewedBatchDTO{}, nil
 }
 
 // Lifecycle config / init rerun / logs 默认实现（noop / 空值）：

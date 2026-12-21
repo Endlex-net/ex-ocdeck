@@ -47,6 +47,15 @@ type TaskStore interface {
 	// ReserveShellNumber 原子预留任务 shell 序号（parallel-orchestration-console design D0）：
 	// 返回 max(持久 next, minNext) 并持久化 n+1；不推进 tasks.updated_at、不发业务事件。
 	ReserveShellNumber(ctx context.Context, taskID string, minNext int) (int, error)
+	// diff reviewed 三态盖章记录（docs/review-mode-p0-contract.md §1.1）
+	ListDiffReviewedFiles(ctx context.Context, taskID, scope string) ([]DiffReviewedRow, error)
+	UpsertDiffReviewedFile(ctx context.Context, taskID, scope string, r DiffReviewedRow) error
+	DeleteDiffReviewedFile(ctx context.Context, taskID, scope, path string) error
+	// 项目级文件屏蔽规则（docs/review-centric-refactor-contract.md §2.5.3）
+	ListReviewIgnorePatterns(ctx context.Context, projectID string) ([]string, error)
+	ReplaceReviewIgnorePatterns(ctx context.Context, projectID string, patterns []string) error
+	// ApplyDiffDiscard 撤销记账原子三连（契约 §4），返回清除的未提交批注数。
+	ApplyDiffDiscard(ctx context.Context, taskID, path, mode string, baselineZlib []byte, beforeHash, diffstat string) (int64, error)
 	// 生命周期配置（design.md §2.1）
 	GetLifecycleConfig(ctx context.Context, projectID string) (LifecycleConfigRow, error)
 	UpsertLifecycleConfig(ctx context.Context, projectID, inheritPatterns, initScript, preDeleteScript string) error
@@ -375,6 +384,8 @@ type Manager struct {
 	// 创建流程在分支命名前读取一次，以该快照值驱动分支命名与 worktree 路径段生成。
 	// nil 时（测试构造未装配）回退缺省 defaultBranchPrefix。
 	branchPrefixFn func() string
+	// reviewIgnoreGlobalFn 读取全局文件屏蔽规则快照（与项目级规则取并集）；nil 时仅项目级生效。
+	reviewIgnoreGlobalFn func() []string
 
 	// titleCaps 为标题能力缓存 + inflight 合并注册表（task-info-editable D3：capRegistry
 	// 同构；挂 Manager 实例内，随 Manager 回收，无全局清理需求）。经 getTitleCapRegistry
@@ -577,6 +588,9 @@ type Options struct {
 	// BranchPrefix 可选：全局 worktree 分支前缀配置快照读取器（task-info-editable D4/D5）。
 	// 生产 wiring 注入 branchprefix.Store.Prefix；nil 时创建路径回退缺省前缀。
 	BranchPrefix func() string
+	// ReviewIgnoreGlobal 可选：全局文件屏蔽规则快照读取器（与项目级规则取并集，契约 §2.5）。
+	// 生产 wiring 注入 reviewignore.Store.Patterns；nil 时仅项目级规则生效。
+	ReviewIgnoreGlobal func() []string
 }
 
 // New 构造 Manager。OCFactory 为必注入依赖（生产经 provider registry 工厂装配，
@@ -607,6 +621,7 @@ func New(opts Options) *Manager {
 		publish:                 opts.Publish,
 		titleSync:               opts.TitleSync,
 		branchPrefixFn:          opts.BranchPrefix,
+		reviewIgnoreGlobalFn:    opts.ReviewIgnoreGlobal,
 		uploadCoordination:      opts.UploadCoordination,
 		runtimes:                make(map[string]*taskRuntime),
 		reapLedger:              make(map[string][]suspendFinishObligation),

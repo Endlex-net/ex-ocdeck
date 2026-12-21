@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   buildSnapshot,
   editGateFor,
-  filterByTriple,
+  filterByPath,
   lineCountOf,
   sortAnnotations,
 } from '../components/diff/review-utils';
@@ -16,8 +16,6 @@ function makeAnn(over: Partial<Annotation>): Annotation {
     id: 'a1',
     path: 'f.txt',
     side: 'new',
-    ref: '',
-    untracked: false,
     startLine: 1,
     endLine: 1,
     snapshotStartLine: 1,
@@ -82,16 +80,13 @@ describe('sortAnnotations（createdAt 升序，平局 id 字典序）', () => {
   });
 });
 
-describe('filterByTriple（视图三元组隔离）', () => {
-  it('同路径 staged/unstaged/untracked 互不串扰', () => {
-    const staged = makeAnn({ id: 's', ref: 'HEAD' });
-    const unstaged = makeAnn({ id: 'u', ref: '' });
-    const untracked = makeAnn({ id: 't', ref: '', untracked: true });
+describe('filterByPath（批注身份 = path，ref 维度已废弃）', () => {
+  it('同路径两侧批注均命中；其他文件不串扰', () => {
+    const a = makeAnn({ id: 'a' });
+    const b = makeAnn({ id: 'b', side: 'old' });
     const other = makeAnn({ id: 'o', path: 'other.txt' });
-    const all = [staged, unstaged, untracked, other];
-    expect(filterByTriple(all, { path: 'f.txt', ref: 'HEAD', untracked: false })).toEqual([staged]);
-    expect(filterByTriple(all, { path: 'f.txt', ref: '', untracked: false })).toEqual([unstaged]);
-    expect(filterByTriple(all, { path: 'f.txt', ref: '', untracked: true })).toEqual([untracked]);
+    expect(filterByPath([a, b, other], 'f.txt')).toEqual([a, b]);
+    expect(filterByPath([a, b, other], 'other.txt')).toEqual([other]);
   });
 });
 
@@ -105,6 +100,8 @@ describe('editGateFor（编辑入口门禁，tasks 5.3）', () => {
     newMode: '100644',
     isBinary: false,
     truncated: false,
+    fingerprint: 'fp',
+    reviewState: 'unreviewed',
   };
 
   const cases: Array<{ name: string; diff: GitDiffResult; merge: boolean; reason: string }> = [

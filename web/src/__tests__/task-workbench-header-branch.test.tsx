@@ -5,7 +5,7 @@ import { TaskWorkbenchPage } from '../pages/TaskWorkbenchPage';
 import { api } from '../api';
 import { subscribeTask } from '../sse';
 import { mount, flushUI, stubMatchMedia } from './cm-test-env';
-import type { TaskDetail } from '../types';
+import type { GitStatus, TaskDetail } from '../types';
 
 /* ============ 工作台页头分支区与溢出菜单空态（workbench-base-ref-and-overflow tasks 3.x / 4.1） ============
  * 页头分支区渲染矩阵（design D3 判定顺序）：dir 不渲染 / local-path 经 api.gitStatus 一次性
@@ -32,7 +32,7 @@ vi.mock('../sse', () => ({
 vi.mock('../api', () => ({
   api: {
     listTerminals: vi.fn(async () => []),
-    gitStatus: vi.fn(async () => ({ branch: 'feature-y', files: [] })),
+    gitStatus: vi.fn(async () => ({ branch: 'feature-y', files: [], masterAvailable: true, masterRef: '', masterShortOid: '' })),
   },
   ApiError: class ApiError extends Error {
     constructor(
@@ -128,7 +128,7 @@ beforeEach(() => {
   taskSubs.clear();
   vi.mocked(subscribeTask).mockClear();
   vi.mocked(api.gitStatus).mockClear();
-  vi.mocked(api.gitStatus).mockResolvedValue({ branch: 'feature-y', files: [] });
+  vi.mocked(api.gitStatus).mockResolvedValue({ branch: 'feature-y', files: [], masterAvailable: true, masterRef: '', masterShortOid: '' });
   setClipboardApi(() => Promise.resolve());
 });
 
@@ -266,7 +266,7 @@ describe('local-path 当前分支获取（tasks 3.2 / design D3）', () => {
   });
 
   it('gitStatus 返回空串（detached HEAD）：静默降级不展示', async () => {
-    vi.mocked(api.gitStatus).mockResolvedValue({ branch: '', files: [] });
+    vi.mocked(api.gitStatus).mockResolvedValue({ branch: '', files: [], masterAvailable: true, masterRef: '', masterShortOid: '' });
     const { container } = renderWorkbench();
     await flushUI();
     await pushTask(makeTask({ mode: 'local-path', branch: '' }));
@@ -309,7 +309,7 @@ describe('local-path 当前分支获取（tasks 3.2 / design D3）', () => {
   });
 
   it('任务切换（路由重挂载隔离）：旧实例卸载后迟到结果不影响新实例，新实例仅显示自身结果', async () => {
-    const pending = new Map<string, (v: { branch: string; files: never[] }) => void>();
+    const pending = new Map<string, (v: GitStatus) => void>();
     vi.mocked(api.gitStatus).mockImplementation(
       (id: string) => new Promise((resolve) => pending.set(id, resolve)),
     );
@@ -328,12 +328,12 @@ describe('local-path 当前分支获取（tasks 3.2 / design D3）', () => {
     await flushUI();
     await pushTask(makeTask({ id: 't2', mode: 'local-path', branch: '' }));
     expect(api.gitStatus).toHaveBeenCalledWith('t2');
-    pending.get('t2')!({ branch: 'new-branch', files: [] });
+    pending.get('t2')!({ branch: 'new-branch', files: [], masterAvailable: true, masterRef: '', masterShortOid: '' });
     await flushUI();
     expect(headerMeta(w2.container)!.textContent).toContain('new-branch');
 
     // 旧任务迟到结果到达：被卸载守卫丢弃，不得影响新任务页头
-    pending.get('t1')!({ branch: 'old-branch', files: [] });
+    pending.get('t1')!({ branch: 'old-branch', files: [], masterAvailable: true, masterRef: '', masterShortOid: '' });
     await flushUI();
     expect(headerMeta(w2.container)!.textContent).not.toContain('old-branch');
     expect(headerMeta(w2.container)!.textContent).toContain('new-branch');
@@ -343,10 +343,10 @@ describe('local-path 当前分支获取（tasks 3.2 / design D3）', () => {
   // 本用例在同一 root 内使谓词失效再恢复，断言旧请求结果被 cancelled 守卫丢弃、
   // 不覆盖当前有效结果（移除 effect 内 cancelled 检查时本用例应变红）。
   it('谓词失效再恢复（同一 root）：旧请求迟到结果被 cancelled 守卫丢弃，不覆盖当前有效结果', async () => {
-    const resolvers: Array<(v: { branch: string; files: never[] }) => void> = [];
+    const resolvers: Array<(v: GitStatus) => void> = [];
     vi.mocked(api.gitStatus).mockImplementation(
       () =>
-        new Promise<{ branch: string; files: never[] }>((resolve) => resolvers.push(resolve)),
+        new Promise<GitStatus>((resolve) => resolvers.push(resolve)),
     );
 
     const { container } = renderWorkbench();
@@ -365,12 +365,12 @@ describe('local-path 当前分支获取（tasks 3.2 / design D3）', () => {
     expect(api.gitStatus).toHaveBeenCalledTimes(2);
 
     // ④ 当前有效请求 B 先到达
-    resolvers[1]({ branch: 'new-branch', files: [] });
+    resolvers[1]({ branch: 'new-branch', files: [], masterAvailable: true, masterRef: '', masterShortOid: '' });
     await flushUI();
     expect(headerMeta(container)!.textContent).toContain('new-branch');
 
     // ⑤ 已作废的旧请求 A 迟到到达：被 cancelled 守卫丢弃，不得覆盖当前有效结果
-    resolvers[0]({ branch: 'stale-branch', files: [] });
+    resolvers[0]({ branch: 'stale-branch', files: [], masterAvailable: true, masterRef: '', masterShortOid: '' });
     await flushUI();
     expect(headerMeta(container)!.textContent).toContain('new-branch');
     expect(headerMeta(container)!.textContent).not.toContain('stale-branch');

@@ -188,7 +188,7 @@ describe('Git/设置与程序性切换不生成 intent', () => {
     });
     expect(lastIntent('/ws/terminal/t1')).toMatchObject({ target: 'tui' });
     await act(async () => {
-      tabButton(container, 'Git').click();
+      tabButton(container, 'Review').click();
     });
     expect(lastIntent('/ws/terminal/t1')).toBeNull();
     expect(onlyTargets('tui', 'sh1')).toBe(true);
@@ -204,7 +204,7 @@ describe('Git/设置与程序性切换不生成 intent', () => {
     const { container, unmount } = await renderWorkbench();
     // 程序性：全局导航请求 → 工作台订阅回调 switchTab(TUI)，只切标签不生成 intent
     await act(async () => {
-      tabButton(container, 'Git').click();
+      tabButton(container, 'Review').click();
     });
     act(() => fr.requestTerminalFocus('t1'));
     await flushUI();

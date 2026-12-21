@@ -2,7 +2,7 @@
 //
 // 三种来源：
 //   - ref 侧（ReadRefSideContent）：ls-tree -z 探测 + git show <blobOID> 读取；
-//   - index 侧（ReadIndexSideContent）：ls-files -z --stage 探测 + git show <stage-0 blobOID>；
+
 //   - 工作区新侧（ReadWorktreeSideContent）：受限文件系统读取（禁锢校验 + 有界读取）。
 //
 // 探测 MUST 用 literal pathspec 包裹并逐条核对返回记录（路径精确相等 + mode 分支：
@@ -51,6 +51,8 @@ type SideContent struct {
 	IsBinary bool
 	// Truncated 仅表示内容大小超过 FileContentMaxBytes 的截断，MUST NOT 兼任二进制含义。
 	Truncated bool
+	// OID 为 ref/index 侧探测得到的对象 OID（blob 或 gitlink commit）；工作区侧不设置。
+	OID string
 }
 
 // contentIsBinary 判定内容前 binarySniffBytes 字节是否含 NUL。
@@ -123,57 +125,14 @@ func ReadRefSideContent(ctx context.Context, dir, oid, path string) (SideContent
 			return readBlobSide(ctx, dir, objOID, mode)
 		}
 		if typ == "commit" && mode == modeGitlink {
-			return finalizeSideContent(objOID, modeGitlink), nil
+			sc := finalizeSideContent(objOID, modeGitlink)
+			sc.OID = objOID
+			return sc, nil
 		}
 		// 目录（tree）等其他对象类型：按不存在处理（正常结果，非错误）。
 		return SideContent{}, nil
 	}
 	return SideContent{}, nil
-}
-
-// ReadIndexSideContent 读取 index 侧（ref 为空）path 的 stage-0 条目内容（design D3）。
-// 探测：git ls-files -z --stage -- ":(literal)<path>"，逐条核对记录——仅记录路径与请求 path
-// 精确相等（:(literal) 不等于精确匹配，目录 path 会返回其下全部子路径记录）且 stage 为 0
-// 的条目参与判定：mode 为 100644/100755/120000 时视为存在（blob 经 git show <blobOID> 读取），
-// 160000 视为存在且内容直接取记录 OID 文本；其他 mode 按不存在处理。
-// 无任何精确匹配记录 → 不存在（正常结果）；存在同 path 记录但无 stage-0（仅其他 stage）
-// → ErrUnmergedPath（未解决冲突，MUST NOT 降级为不存在）。旧侧 mode MUST 取自探测记录。
-func ReadIndexSideContent(ctx context.Context, dir, path string) (SideContent, error) {
-	out, _, err := run(ctx, dir, "ls-files", "-z", "--stage", "--", literalPathspec(path))
-	if err != nil {
-		return SideContent{}, fmt.Errorf("ls-files: %w", err)
-	}
-	var hasMatch, hasStage0 bool
-	var stage0OID, stage0Mode string
-	for _, record := range strings.Split(out, "\x00") {
-		if record == "" {
-			continue
-		}
-		mode, oid, stage, recPath, ok := parseLsFilesStageRecord(record)
-		if !ok || recPath != path {
-			continue
-		}
-		hasMatch = true
-		if stage == "0" {
-			hasStage0 = true
-			stage0OID, stage0Mode = oid, mode
-		}
-	}
-	if !hasMatch {
-		return SideContent{}, nil
-	}
-	if !hasStage0 {
-		return SideContent{}, ErrUnmergedPath
-	}
-	switch {
-	case isRegularBlobMode(stage0Mode) || stage0Mode == modeSymlink:
-		return readBlobSide(ctx, dir, stage0OID, stage0Mode)
-	case stage0Mode == modeGitlink:
-		return finalizeSideContent(stage0OID, modeGitlink), nil
-	default:
-		// 其他 mode 的 stage-0 记录：按不存在处理。
-		return SideContent{}, nil
-	}
 }
 
 // ReadWorktreeSideContent 读取新侧（工作区）path 的文件内容（design D4）。
@@ -336,11 +295,15 @@ func readBlobSide(ctx context.Context, dir, blobOID, mode string) (SideContent, 
 	out, stderr, err := run(ctx, dir, "show", blobOID)
 	if err != nil {
 		if errors.Is(err, ErrOutputTruncated) && out != "" && stderr == "" {
-			return finalizeSideContent(out, mode), nil
+			sc := finalizeSideContent(out, mode)
+			sc.OID = blobOID
+			return sc, nil
 		}
 		return SideContent{}, fmt.Errorf("show %s: %w", blobOID, err)
 	}
-	return finalizeSideContent(out, mode), nil
+	sc := finalizeSideContent(out, mode)
+	sc.OID = blobOID
+	return sc, nil
 }
 
 // finalizeSideContent 应用二进制嗅探与截断标志，MUST NOT 预截断原始字节内容

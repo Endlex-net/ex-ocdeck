@@ -24,13 +24,6 @@ const payloadMaxBytes = 65536
 // fixedHeader 固定指令头（逐字）。
 const fixedHeader = "以下是代码 review 批注，请在当前 worktree 中逐条修复。修复前先阅读相关代码，保持最小改动。"
 
-// sourceTriple 为 diff 来源三元组（path, ref, untracked），来源标识依据。
-type sourceTriple struct {
-	Path      string
-	Ref       string
-	Untracked bool
-}
-
 // payloadResult 为组装结果。
 type payloadResult struct {
 	Payload   string
@@ -39,7 +32,7 @@ type payloadResult struct {
 
 // assemblePayloadFromAnnotations 为提交用例的组装入口：接受批注记录（含 created_at）+ note。
 // 批注排序（created_at 升序平局 id 字典序）在此完成。不读取 diff、不附加相关 diff 段。
-func assemblePayloadFromAnnotations(anns []DiffAnnotationRecord, note string) (payloadResult, error) {
+func assemblePayloadFromAnnotations(anns []DiffAnnotationRecord, note, kind, humanSection string) (payloadResult, error) {
 	sorted := sortAnnotations(anns)
 	items := make([]DiffReviewSubmissionItemRecord, len(sorted))
 	for i, a := range sorted {
@@ -48,8 +41,6 @@ func assemblePayloadFromAnnotations(anns []DiffAnnotationRecord, note string) (p
 			AnnotationRevision: a.Revision,
 			Path:               a.Path,
 			Side:               a.Side,
-			Ref:                a.Ref,
-			Untracked:          a.Untracked,
 			StartLine:          a.StartLine,
 			EndLine:            a.EndLine,
 			SnapshotStartLine:  a.SnapshotStartLine,
@@ -57,19 +48,23 @@ func assemblePayloadFromAnnotations(anns []DiffAnnotationRecord, note string) (p
 			Comment:            a.Comment,
 		}
 	}
-	return assemblePayload(items, note)
+	return assemblePayload(items, note, kind, humanSection)
 }
 
 // assemblePayload 组装提交 payload（唯一规则：core = Join([fixedHeader, noteSection?, annotationSection], "\n\n")）。
 // D9：批注窗口校验（ErrInvalidSnapshotWindow）先于 core 大小准入。准入：len(core) > payloadMaxBytes
 // → ErrPayloadTooLarge（零副作用）。Truncated 恒 false（无相关 diff 段，不产生预算截断；
 // DTO 字段保留 wire 兼容）。
-func assemblePayload(items []DiffReviewSubmissionItemRecord, note string) (payloadResult, error) {
-	section, err := buildAnnotationSection(items)
-	if err != nil {
-		return payloadResult{}, err
+func assemblePayload(items []DiffReviewSubmissionItemRecord, note, kind, humanSection string) (payloadResult, error) {
+	section := ""
+	if len(items) > 0 {
+		var err error
+		section, err = buildAnnotationSection(items)
+		if err != nil {
+			return payloadResult{}, err
+		}
 	}
-	core := buildCore(note, section)
+	core := buildCore(kind, note, section, humanSection)
 	if len(core) > payloadMaxBytes {
 		return payloadResult{}, ErrPayloadTooLarge
 	}
@@ -89,14 +84,32 @@ func sortAnnotations(anns []DiffAnnotationRecord) []DiffAnnotationRecord {
 	return out
 }
 
-// buildCore 组装核心区（Join([fixedHeader, noteSection?, annotationSection], "\n\n")）。
-func buildCore(note, annotationSection string) string {
-	parts := []string{fixedHeader}
+// buildCore 组装核心区（Join([header, noteSection?, annotationSection?, humanSection?], "\n\n")）。
+// header 按提交类型选择（契约 §5.4）：review 沿用批注修复指令；commit 附「请检查并提交」；human_ops 纯同步。
+func buildCore(kind, note, annotationSection, humanSection string) string {
+	parts := []string{kindHeader(kind)}
 	if note != "" {
 		parts = append(parts, "## 补充说明"+"\n"+note)
 	}
-	parts = append(parts, annotationSection)
+	if annotationSection != "" {
+		parts = append(parts, annotationSection)
+	}
+	if humanSection != "" {
+		parts = append(parts, humanSection)
+	}
 	return strings.Join(parts, "\n\n")
+}
+
+// kindHeader 返回提交类型对应的固定指令头（逐字）。
+func kindHeader(kind string) string {
+	switch kind {
+	case SubmissionKindCommit:
+		return "以下是 review 已完成的通知：请检查并提交当前 worktree 中的改动。期间人类手动改动见下方明细。"
+	case SubmissionKindHumanOps:
+		return "以下是人类在 review 期间对 worktree 的手动改动明细，仅用于同步上下文，无需回复。"
+	default:
+		return fixedHeader
+	}
 }
 
 // buildAnnotationSection 组装批注节（annotationSection = "## 批注" + "\n\n" + Join(annotationBlocks, "\n\n")）。
@@ -114,7 +127,7 @@ func buildAnnotationSection(items []DiffReviewSubmissionItemRecord) (string, err
 }
 
 // buildAnnotationBlock 组装单条批注块（逐字公式）。
-// annotationBlock(i) = "### 批注 " + i + " — " + Q(path) + ":" + range + " (" + side + "，来源 " + source + ")"
+// annotationBlock(i) = "### 批注 " + i + " — " + Q(path) + ":" + range + " (" + side + ")"
 //
 //   - "\n" + "评论：" + comment + "\n" + fence + "\n" + snapshot + "\n" + fence
 //
@@ -130,10 +143,9 @@ func buildAnnotationBlock(i int, it DiffReviewSubmissionItemRecord) (string, err
 	if lo < 0 || lo > hi || hi > len(lines) {
 		return "", ErrInvalidSnapshotWindow
 	}
-	source := sourceLabel(it.Ref, it.Untracked)
 	rng := rangeLabel(it.StartLine, it.EndLine)
 	head := "### 批注 " + strconv.Itoa(i) + " — " + strconv.Quote(it.Path) + ":" + rng +
-		" (" + it.Side + "，来源 " + source + ")" +
+		" (" + it.Side + ")" +
 		"\n" + "评论：" + it.Comment
 	// 引用范围行数（1-based 闭区间）；范围文本按窗口切取后以 "\n" Join 计 rune
 	// （内部 \n 与 CRLF 的 \r 均计入，末行后不额外计分隔符）。
@@ -143,17 +155,6 @@ func buildAnnotationBlock(i int, it DiffReviewSubmissionItemRecord) (string, err
 	}
 	fence := dynamicFence(it.Snapshot)
 	return head + "\n" + fence + "\n" + it.Snapshot + "\n" + fence, nil
-}
-
-// sourceLabel 返回来源标签（untracked→"untracked"; ref非空→Q(ref); 否则→"index"）。
-func sourceLabel(ref string, untracked bool) string {
-	if untracked {
-		return "untracked"
-	}
-	if ref != "" {
-		return strconv.Quote(ref)
-	}
-	return "index"
 }
 
 // rangeLabel 返回行范围标签（高效格式：单行 "start"，多行 "start-end"）。

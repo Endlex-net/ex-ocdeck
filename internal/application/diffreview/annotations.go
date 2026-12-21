@@ -53,7 +53,7 @@ func (s *Service) CreateAnnotation(ctx context.Context, in CreateDiffAnnotationI
 // ListAnnotations 列出任务全部活动批注并惰性计算 stale（design.md D4 + spec 批注锚定状态）。
 //
 // stale 规则（D4 唯一）：
-//   - 按来源元组(ref/untracked/side)经 DiffSourcePort 重读该侧有界内容。
+//   - 经 DiffSourcePort 按 path 重读任务视图两侧有界内容，取批注 side 对应侧。
 //   - 取 [snapshotStartLine, snapshotStartLine+snapshotLineCount) 行窗口与 snapshot 全文比对，不等→stale=true。
 //   - 截断文件窗口结束于末尾不完整元素之前→正常比对保持 active；窗口覆盖末尾不完整元素或
 //     无法完整取得→stale=true。
@@ -172,7 +172,7 @@ func validateAnnotationInput(in CreateDiffAnnotationInput) error {
 	if strings.TrimSpace(in.Comment) == "" {
 		return ErrEmptyComment
 	}
-	if err := validateAnnotationSource(in.Side, in.Ref, in.Untracked); err != nil {
+	if err := validateAnnotationSide(in.Side); err != nil {
 		return err
 	}
 	if err := validateAnnotationRange(in.StartLine, in.EndLine); err != nil {
@@ -228,18 +228,10 @@ func countLogicalLines(s string) int {
 	return len(strings.Split(s, "\n"))
 }
 
-// side∈{old,new}；untracked=true→ref="" 且 side="new"；untracked=false→side 任意、ref 可空。
-func validateAnnotationSource(side, ref string, untracked bool) error {
+// validateAnnotationSide 校验批注侧 ∈ {old,new}。身份不再含 ref/untracked 维度（§3）。
+func validateAnnotationSide(side string) error {
 	if side != "old" && side != "new" {
 		return ErrInvalidAnnotationSide
-	}
-	if untracked {
-		if ref != "" {
-			return ErrInvalidAnnotationSource
-		}
-		if side != "new" {
-			return ErrInvalidAnnotationSource
-		}
 	}
 	return nil
 }
@@ -278,9 +270,8 @@ func validateSnapshotWindow(startLine, endLine, snapshotStartLine, snapshotLineC
 // 仅当对应侧被截断且窗口覆盖其不完整末元素才 stale（无论前缀是否以 \n 结尾）；
 // 另一侧截断不影响本侧 stale 判定（旧实现用聚合值导致仅另一侧截断+本侧天然无末尾换行误判 stale）。
 func (s *Service) computeStale(ctx context.Context, taskID string, rec DiffAnnotationRecord) bool {
-	// untracked 批注读 new 侧；tracked 批注按 side 读对应侧。
-	// DiffSourcePort.Read 以 (ref,path,untracked) 三元组读取两侧内容；stale 比对按 side 取对应侧。
-	src := DiffSource{Ref: rec.Ref, Path: rec.Path, Untracked: rec.Untracked}
+	// 任务视图两侧内容（新侧=工作区，旧侧=merge-base 或 HEAD）；stale 比对按 side 取对应侧。
+	src := DiffSource{Path: rec.Path}
 	result, err := s.diff.Read(ctx, taskID, src)
 	if err != nil {
 		// 读取失败 MUST NOT 阻断列表（D4）：该批注 stale=true。
@@ -387,9 +378,6 @@ func (s *Service) checkTaskScope(ctx context.Context, taskID string) error {
 
 // ErrInvalidAnnotationSide side 非 old/new（来源组合约束，D4）。
 var ErrInvalidAnnotationSide = errors.New("diffreview: invalid annotation side (must be old or new)")
-
-// ErrInvalidAnnotationSource 来源组合非法（untracked 但 ref 非空或 side 非 new，D4）。
-var ErrInvalidAnnotationSource = errors.New("diffreview: invalid annotation source combo (untracked requires empty ref and side=new)")
 
 // ErrInvalidAnnotationRange 行范围非法（非 1-based 闭区间，spec 批注创建）。
 var ErrInvalidAnnotationRange = errors.New("diffreview: invalid annotation line range (1-based closed interval)")

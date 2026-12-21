@@ -24,6 +24,8 @@ function makeDiff(over: Partial<GitDiffResult>): GitDiffResult {
     newMode: '100644',
     isBinary: false,
     truncated: false,
+    fingerprint: 'fp',
+    reviewState: 'unreviewed',
     ...over,
   };
 }
@@ -112,8 +114,6 @@ describe('内联批注区宿主样式（不换行长行）', () => {
       <DiffViewer
         diff={makeDiff({})}
         path="a.ts"
-        sourceRef=""
-        untracked={false}
         annotations={[]}
         onCreateAnnotation={onCreateAnnotation}
         onLocateAnnotations={() => {}}
@@ -131,13 +131,15 @@ describe('内联批注区宿主样式（不换行长行）', () => {
 
     const restore = stubScrollerGeometry(view);
     try {
+      // 键盘扩选（userEvent=select）即出胶囊，点击后才开批注
       act(() => {
         view.dispatch({
           selection: { anchor: 0, head: view.state.doc.line(1).to },
+          userEvent: 'select',
         });
-        container
-          .querySelector('.cm-line')!
-          .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      });
+      act(() => {
+        container.querySelector<HTMLButtonElement>('.ann-pill')!.click();
       });
       const host = container.querySelector<HTMLElement>('.ann-inline-host');
       expect(host, 'block widget 宿主挂在 .cm-content 内').toBeTruthy();
@@ -169,8 +171,6 @@ describe('内联批注区宿主样式（不换行长行）', () => {
       <DiffViewer
         diff={makeDiff({})}
         path="a.ts"
-        sourceRef=""
-        untracked={false}
         annotations={[]}
         onCreateAnnotation={onCreateAnnotation}
         onLocateAnnotations={() => {}}
@@ -187,10 +187,11 @@ describe('内联批注区宿主样式（不换行长行）', () => {
     act(() => {
       view.dispatch({
         selection: { anchor: 0, head: view.state.doc.line(1).to },
+        userEvent: 'select',
       });
-      container
-        .querySelector('.cm-line')!
-        .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    act(() => {
+      container.querySelector<HTMLButtonElement>('.ann-pill')!.click();
     });
     const host = container.querySelector<HTMLElement>('.ann-inline-host');
     expect(host).toBeTruthy();
