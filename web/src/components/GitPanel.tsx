@@ -10,6 +10,7 @@ import type {
   HumanOp,
   LspNavigateResponse,
   LspNavLocation,
+  LspNavSymbolKind,
   ReviewScope,
   SubmissionStatus,
   SubmitCapability,
@@ -91,14 +92,17 @@ type BrowseFile =
   | { path: string; state: 'ready'; content: string }
   | { path: string; state: 'unavailable'; reason: string };
 
-/** 符号导航用法弹窗状态：frame 为跳转来源（选中条目时入栈），path/at 用于含测试 toggle 重新请求。 */
+/** 符号导航用法弹窗状态：frame 为跳转来源（选中条目时入栈），path/at 用于过滤开关重新请求。 */
 type NavPopupState = {
   frame: NavFrame;
   path: string;
   at: SymbolPosition;
   references: LspNavLocation[];
+  symbolKind?: LspNavSymbolKind;
   includeTests: boolean;
+  includeGenerated: boolean;
   excludedTestCount: number;
+  excludedGeneratedCount: number;
   truncated: boolean;
   loading: boolean;
 };
@@ -863,7 +867,7 @@ export function GitPanel({
     if (!isCurrent(gen) || seq !== navSeqRef.current) return;
     let r: LspNavigateResponse;
     try {
-      r = await api.lspNavigate(taskID, path, at.line, at.character, false);
+      r = await api.lspNavigate(taskID, path, at.line, at.character, false, false);
     } catch {
       // 请求失败静默：符号跳转是增强能力，不打断阅读
       return;
@@ -883,8 +887,9 @@ export function GitPanel({
     }
     if (r.kind === 'references') {
       const refs = r.references ?? [];
-      const excluded = r.excludedTestCount ?? 0;
-      if (refs.length === 0 && excluded === 0) {
+      const excludedTests = r.excludedTestCount ?? 0;
+      const excludedGenerated = r.excludedGeneratedCount ?? 0;
+      if (refs.length === 0 && excludedTests === 0 && excludedGenerated === 0) {
         setNavHint('未找到用法');
         return;
       }
@@ -893,24 +898,35 @@ export function GitPanel({
         path,
         at,
         references: refs,
+        symbolKind: r.symbolKind,
         includeTests: false,
-        excludedTestCount: excluded,
+        includeGenerated: false,
+        excludedTestCount: excludedTests,
+        excludedGeneratedCount: excludedGenerated,
         truncated: !!r.truncated,
         loading: false,
       });
     }
   };
 
-  /** 用法弹窗「含测试」toggle：带 includeTests 重新请求（服务端过滤，前端不可重滤）。 */
-  const toggleNavTests = async () => {
+  /** 用法弹窗过滤开关：保留另一开关状态重新请求（服务端过滤，前端不可重滤）。 */
+  const toggleNavReferences = async (filter: 'tests' | 'generated') => {
     const cur = navPopup;
     if (!cur || cur.loading) return;
     const seq = ++navSeqRef.current;
     const gen = genRef.current;
-    const includeTests = !cur.includeTests;
+    const includeTests = filter === 'tests' ? !cur.includeTests : cur.includeTests;
+    const includeGenerated = filter === 'generated' ? !cur.includeGenerated : cur.includeGenerated;
     setNavPopup({ ...cur, loading: true });
     try {
-      const r = await api.lspNavigate(taskID, cur.path, cur.at.line, cur.at.character, includeTests);
+      const r = await api.lspNavigate(
+        taskID,
+        cur.path,
+        cur.at.line,
+        cur.at.character,
+        includeTests,
+        includeGenerated,
+      );
       if (!isCurrent(gen) || seq !== navSeqRef.current) return;
       if (r.status !== 'ok') {
         setNavPopup(null);
@@ -922,9 +938,12 @@ export function GitPanel({
         p
           ? {
               ...p,
+              symbolKind: r.symbolKind ?? p.symbolKind,
               includeTests,
+              includeGenerated,
               references: refs,
               excludedTestCount: r.excludedTestCount ?? 0,
+              excludedGeneratedCount: r.excludedGeneratedCount ?? 0,
               truncated: !!r.truncated,
               loading: false,
             }
@@ -1808,11 +1827,16 @@ export function GitPanel({
       {navPopup && (
         <NavUsagesPopup
           references={navPopup.references}
+          symbolName={navPopup.at.symbol}
+          symbolKind={navPopup.symbolKind}
           includeTests={navPopup.includeTests}
+          includeGenerated={navPopup.includeGenerated}
           excludedTestCount={navPopup.excludedTestCount}
+          excludedGeneratedCount={navPopup.excludedGeneratedCount}
           truncated={navPopup.truncated}
           loading={navPopup.loading}
-          onToggleTests={() => void toggleNavTests()}
+          onToggleTests={() => void toggleNavReferences('tests')}
+          onToggleGenerated={() => void toggleNavReferences('generated')}
           onPick={pickNavReference}
           onClose={closeNavPopup}
         />

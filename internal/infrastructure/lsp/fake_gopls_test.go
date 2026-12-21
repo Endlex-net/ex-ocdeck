@@ -86,12 +86,30 @@ func runFakeGopls() {
 		case "textDocument/definition":
 			fakeReply(m.ID, fakeDefinition(mode, m.Params))
 		case "textDocument/references":
+			if os.Getenv("LSP_FAKE_REFS") != "" {
+				fakeReply(m.ID, fakeEnvLocs("LSP_FAKE_REFS"))
+				break
+			}
 			// 异步应答：读循环不被阻塞，便于验证跳转在途时其他请求可并发。
 			id, params := m.ID, m.Params
 			go func() {
 				time.Sleep(fakeRefsDelay)
 				fakeReply(id, fakeReferences(params))
 			}()
+		case "textDocument/implementation":
+			if os.Getenv("LSP_FAKE_IMPL_ERR") != "" {
+				fakeWrite(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603, "message": "boom"}})
+				break
+			}
+			if os.Getenv("LSP_FAKE_IMPL_DELAY") != "" {
+				id := m.ID
+				go func() {
+					time.Sleep(fakeRefsDelay)
+					fakeReply(id, fakeEnvLocs("LSP_FAKE_IMPL"))
+				}()
+				break
+			}
+			fakeReply(m.ID, fakeEnvLocs("LSP_FAKE_IMPL"))
 		case "shutdown":
 			fakeReply(m.ID, nil)
 		case "exit":
@@ -132,6 +150,15 @@ func fakeDefinition(mode string, raw json.RawMessage) any {
 		return []wireLocation{fakeLoc("file:///usr/local/go/src/fmt/print.go", wirePos{Line: 10, Character: 5}, wirePos{Line: 10, Character: 12})}
 	}
 	return nil
+}
+
+// fakeEnvLocs 解码测试注入的 JSON 位置列表；环境变量为空时应答 null。
+// LSP_FAKE_REFS 设置时 references 同步应答该列表；LSP_FAKE_IMPL 为 implementation 应答，
+// LSP_FAKE_IMPL_ERR 令 implementation 返回 JSON-RPC error，LSP_FAKE_IMPL_DELAY 令其延迟应答。
+func fakeEnvLocs(name string) []wireLocation {
+	var locs []wireLocation
+	_ = json.Unmarshal([]byte(os.Getenv(name)), &locs)
+	return locs
 }
 
 // fakeReferences 在 decl 模式下返回：源文件 198 处、同包 _test.go 5 处、库外 1 处，用于验证测试过滤先于截断。

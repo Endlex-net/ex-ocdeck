@@ -163,7 +163,7 @@ describe('变更模式符号跳转：编辑离开守卫', () => {
     act(() => diffCtl.onNavigateSymbol?.({ line: 2, character: 3 }));
     await until(() => order.includes('navigate'));
     expect(order).toEqual(['guard', 'navigate']);
-    expect(vi.mocked(api.lspNavigate).mock.calls[0]).toEqual(['t1', 'src/a.ts', 2, 3, false]);
+    expect(vi.mocked(api.lspNavigate).mock.calls[0]).toEqual(['t1', 'src/a.ts', 2, 3, false, false]);
     unmount();
   });
 });

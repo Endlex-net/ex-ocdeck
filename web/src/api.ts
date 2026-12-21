@@ -439,13 +439,14 @@ export const api = {
   lspStatus: (taskID: string, signal?: AbortSignal) =>
     request<LspStatusResponse>('GET', `/tasks/${taskID}/lsp/status`, undefined, undefined, signal),
 
-  /** 符号跳转（review 导航）：line/character 为 0-based UTF-16；includeTests 切换即重新请求（服务端过滤，不可前端重滤）。 */
+  /** 符号跳转（review 导航）：line/character 为 0-based UTF-16；过滤开关切换即重新请求（服务端过滤，不可前端重滤）。 */
   lspNavigate: (
     taskID: string,
     path: string,
     line: number,
     character: number,
     includeTests: boolean,
+    includeGenerated: boolean,
     signal?: AbortSignal,
   ) =>
     request<LspNavigateResponse>(
@@ -457,6 +458,7 @@ export const api = {
         line: String(line),
         character: String(character),
         includeTests: includeTests ? '1' : '0',
+        includeGenerated: includeGenerated ? '1' : '0',
       },
       signal,
     ),

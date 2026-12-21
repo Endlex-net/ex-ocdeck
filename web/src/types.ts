@@ -511,14 +511,19 @@ export const SEMANTIC_TOKEN_CATEGORIES = [
 ] as const;
 export type SemanticTokenCategory = (typeof SEMANTIC_TOKEN_CATEGORIES)[number];
 
+export type LspNavUsageKind = 'call' | 'write' | 'read' | 'impl' | 'decl';
+export type LspNavSymbolKind = 'func' | 'method' | 'field' | 'var' | 'const' | 'type' | 'interface';
+
 /** 符号跳转落点（后端冻结形状）：line/character 为 0-based UTF-16；external=true 时 path 为空、externalPath 为绝对路径；
- *  库内条目 externalPath 为空串。 */
+ *  库内条目 externalPath 为空串；usageKind 缺省表示库外或无法分类。 */
 export interface LspNavLocation {
   path: string;
   line: number;
   character: number;
   external: boolean;
   externalPath?: string;
+  usageKind?: LspNavUsageKind;
+  generated?: boolean;
   /** 该行文本（trim 后截断约 120 字符；库外条目为空串）：仅用法列表展示，空串不渲染。 */
   preview?: string;
 }
@@ -531,7 +536,9 @@ export interface LspNavigateResponse {
   kind?: 'definition' | 'references';
   target?: LspNavLocation | null;
   references?: LspNavLocation[];
+  symbolKind?: LspNavSymbolKind;
   excludedTestCount?: number;
+  excludedGeneratedCount?: number;
   truncated?: boolean;
   installHint?: string;
   /** 点击位置的 gopls hover（签名 + 文档注释，markdown 或纯文本）；后端 omitempty，可缺省。 */

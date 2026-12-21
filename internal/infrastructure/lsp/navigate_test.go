@@ -17,7 +17,7 @@ import (
 // 以下用例使用 fake gopls（见 fake_gopls_test.go 的模式表），结果确定、不依赖本机 gopls。
 func TestNavigateUsageReturnsDefinition(t *testing.T) {
 	f := newFakeFixture(t, "use")
-	res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 2, 10, false)
+	res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 2, 10, NavigateOptions{})
 	if res.Status != StatusOK || res.Kind != KindDefinition || res.Target == nil {
 		t.Fatalf("result = %+v, want ok definition with target", res)
 	}
@@ -31,7 +31,7 @@ func TestNavigateUsageReturnsDefinition(t *testing.T) {
 
 func TestNavigateExternalTargetClassified(t *testing.T) {
 	f := newFakeFixture(t, "ext")
-	res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 2, 10, false)
+	res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 2, 10, NavigateOptions{})
 	if res.Status != StatusOK || res.Target == nil {
 		t.Fatalf("result = %+v, want ok with target", res)
 	}
@@ -43,7 +43,7 @@ func TestNavigateExternalTargetClassified(t *testing.T) {
 
 func TestNavigateDeclarationReturnsReferencesWithTestFilter(t *testing.T) {
 	f := newFakeFixture(t, "decl")
-	res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 0, 3, false)
+	res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 0, 3, NavigateOptions{})
 	if res.Status != StatusOK || res.Kind != KindReferences || res.Target == nil || res.Target.Path != "a.go" {
 		t.Fatalf("result = %+v, want ok references with declaration target", res)
 	}
@@ -141,7 +141,7 @@ func TestPreviewText(t *testing.T) {
 
 func TestNavigateTruncatesAfterTestFilter(t *testing.T) {
 	f := newFakeFixture(t, "decl")
-	res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 0, 3, true)
+	res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 0, 3, NavigateOptions{KeepTests: true})
 	if len(res.References) != refsLimit || !res.Truncated || res.ExcludedTestCount != 0 {
 		t.Fatalf("refs = %d truncated = %v excluded = %d; want %d/true/0", len(res.References), res.Truncated, res.ExcludedTestCount, refsLimit)
 	}
@@ -151,7 +151,7 @@ func TestNavigateTruncatesAfterTestFilter(t *testing.T) {
 func TestNavigateTestSourceNotFiltered(t *testing.T) {
 	f := newFakeFixture(t, "decl")
 	writeSource(t, f.root, "a_test.go", "package m\n")
-	res := f.svc.Navigate(context.Background(), "t1", f.root, "a_test.go", 0, 3, false)
+	res := f.svc.Navigate(context.Background(), "t1", f.root, "a_test.go", 0, 3, NavigateOptions{})
 	if res.ExcludedTestCount != 0 || !res.Truncated || len(res.References) != refsLimit {
 		t.Fatalf("refs = %d truncated = %v excluded = %d; test source must not filter", len(res.References), res.Truncated, res.ExcludedTestCount)
 	}
@@ -164,7 +164,7 @@ func TestNavigateReferencesDoNotBlockSemanticTokens(t *testing.T) {
 
 	done := make(chan NavigateResult, 1)
 	go func() {
-		done <- f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 0, 3, false)
+		done <- f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 0, 3, NavigateOptions{})
 	}()
 	time.Sleep(300 * time.Millisecond)
 
@@ -186,7 +186,7 @@ func TestNavigateHoverFilledForInternalAndExternalTargets(t *testing.T) {
 	for _, mode := range []string{"use", "ext"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newFakeFixture(t, mode)
-			res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 2, 10, false)
+			res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 2, 10, NavigateOptions{})
 			if res.Status != StatusOK || res.Target == nil {
 				t.Fatalf("result = %+v, want ok definition", res)
 			}
@@ -200,7 +200,7 @@ func TestNavigateHoverFilledForInternalAndExternalTargets(t *testing.T) {
 // hover 失败只让 hover 缺省，不把已成功的 navigate 变成错误。
 func TestNavigateHoverFailureKeepsResult(t *testing.T) {
 	f := newFakeFixture(t, "hovererr")
-	res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 2, 10, false)
+	res := f.svc.Navigate(context.Background(), "t1", f.root, "a.go", 2, 10, NavigateOptions{})
 	if res.Status != StatusOK || res.Target == nil || res.Target.Path != "a.go" {
 		t.Fatalf("result = %+v, want ok definition despite hover error", res)
 	}
@@ -250,7 +250,7 @@ func TestNavigateRealGopls(t *testing.T) {
 	ctx := context.Background()
 
 	// 调用点 Helper() → definition 指向 lib.go 的声明名。
-	use := svc.Navigate(ctx, "t1", root, "lib.go", 4, 25, false)
+	use := svc.Navigate(ctx, "t1", root, "lib.go", 4, 25, NavigateOptions{})
 	if use.Status != StatusOK || use.Kind != KindDefinition || use.Target == nil {
 		t.Fatalf("usage click = %+v, want ok definition", use)
 	}
@@ -259,13 +259,13 @@ func TestNavigateRealGopls(t *testing.T) {
 	}
 
 	// 声明名 Helper → references（不含声明），默认过滤 lib_test.go 的引用。
-	decl := svc.Navigate(ctx, "t1", root, "lib.go", 2, 6, false)
+	decl := svc.Navigate(ctx, "t1", root, "lib.go", 2, 6, NavigateOptions{})
 	if decl.Status != StatusOK || decl.Kind != KindReferences || decl.Target == nil {
 		t.Fatalf("declaration click = %+v, want ok references", decl)
 	}
 	wantRefs := []Location{
-		{Path: "b.go", Line: 4, Character: 27, Preview: "func Caller() int { return Helper() + 1 }"},
-		{Path: "lib.go", Line: 4, Character: 24, Preview: "func Use() int { return Helper() }"},
+		{Path: "b.go", Line: 4, Character: 27, Preview: "func Caller() int { return Helper() + 1 }", UsageKind: usageCall},
+		{Path: "lib.go", Line: 4, Character: 24, Preview: "func Use() int { return Helper() }", UsageKind: usageCall},
 	}
 	if !slices.Equal(decl.References, wantRefs) || decl.ExcludedTestCount != 1 {
 		t.Fatalf("refs = %+v excluded = %d; want %+v excluded 1", decl.References, decl.ExcludedTestCount, wantRefs)
@@ -273,19 +273,19 @@ func TestNavigateRealGopls(t *testing.T) {
 
 	// includeTests=1 不过滤：三处引用全部返回。
 	const testUsePreview = "func TestUse(t *testing.T) { _ = Helper() + testSeed() }"
-	all := svc.Navigate(ctx, "t1", root, "lib.go", 2, 6, true)
-	if len(all.References) != 3 || all.ExcludedTestCount != 0 || !slices.Contains(all.References, Location{Path: "lib_test.go", Line: 6, Character: 33, Preview: testUsePreview}) {
+	all := svc.Navigate(ctx, "t1", root, "lib.go", 2, 6, NavigateOptions{KeepTests: true})
+	if len(all.References) != 3 || all.ExcludedTestCount != 0 || !slices.Contains(all.References, Location{Path: "lib_test.go", Line: 6, Character: 33, Preview: testUsePreview, UsageKind: usageCall}) {
 		t.Fatalf("includeTests refs = %+v excluded = %d; want 3 incl. lib_test.go:6", all.References, all.ExcludedTestCount)
 	}
 
 	// 测试源中的声明 testSeed：点击源是 _test.go，不过滤。
-	seed := svc.Navigate(ctx, "t1", root, "lib_test.go", 4, 6, false)
-	if seed.Kind != KindReferences || seed.ExcludedTestCount != 0 || !slices.Equal(seed.References, []Location{{Path: "lib_test.go", Line: 6, Character: 44, Preview: testUsePreview}}) {
+	seed := svc.Navigate(ctx, "t1", root, "lib_test.go", 4, 6, NavigateOptions{})
+	if seed.Kind != KindReferences || seed.ExcludedTestCount != 0 || !slices.Equal(seed.References, []Location{{Path: "lib_test.go", Line: 6, Character: 44, Preview: testUsePreview, UsageKind: usageCall}}) {
 		t.Fatalf("test source click = %+v, want unfiltered reference lib_test.go:6", seed)
 	}
 
 	// 库外 fmt.Println → external，externalPath 为绝对路径。
-	ext := svc.Navigate(ctx, "t1", root, "b.go", 6, 21, false)
+	ext := svc.Navigate(ctx, "t1", root, "b.go", 6, 21, NavigateOptions{})
 	if ext.Status != StatusOK || ext.Kind != KindDefinition || ext.Target == nil {
 		t.Fatalf("stdlib click = %+v, want ok definition", ext)
 	}

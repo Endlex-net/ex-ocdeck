@@ -23,12 +23,12 @@ func (f lspFakeTasks) Get(context.Context, string) (application.TaskRow, error) 
 }
 
 type lspFakeBackend struct {
-	calls           int
-	tokens          lsp.TokensResult
-	procs           []lsp.ProcessInfo
-	nav             lsp.NavigateResult
-	state           lsp.ServerStatusResult
-	gotIncludeTests bool
+	calls  int
+	tokens lsp.TokensResult
+	procs  []lsp.ProcessInfo
+	nav    lsp.NavigateResult
+	state  lsp.ServerStatusResult
+	gotOpt lsp.NavigateOptions
 }
 
 func (f *lspFakeBackend) ServerStatus(string) lsp.ServerStatusResult {
@@ -36,9 +36,9 @@ func (f *lspFakeBackend) ServerStatus(string) lsp.ServerStatusResult {
 	return f.state
 }
 
-func (f *lspFakeBackend) Navigate(_ context.Context, _, _, _ string, _, _ int, includeTests bool) lsp.NavigateResult {
+func (f *lspFakeBackend) Navigate(_ context.Context, _, _, _ string, _, _ int, opt lsp.NavigateOptions) lsp.NavigateResult {
 	f.calls++
-	f.gotIncludeTests = includeTests
+	f.gotOpt = opt
 	return f.nav
 }
 
@@ -160,8 +160,8 @@ func TestLSPNavigatePassthroughReferencesWithIncludeTests(t *testing.T) {
 	}}
 	s := &Server{tasks: lspFakeTasks{row: application.TaskRow{WorktreePath: "/wt"}}, lsp: backend}
 	rec := serveLSP(t, s, "/api/v1/tasks/t1/lsp/navigate?path=a.go&line=2&character=6&includeTests=1")
-	if !backend.gotIncludeTests {
-		t.Fatal("includeTests=1 not forwarded to backend")
+	if !backend.gotOpt.KeepTests || !backend.gotOpt.KeepGenerated {
+		t.Fatalf("includeTests=1 not forwarded to backend: %+v", backend.gotOpt)
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
@@ -183,8 +183,52 @@ func TestLSPNavigateDefaultFiltersTests(t *testing.T) {
 	backend := &lspFakeBackend{nav: lsp.NavigateResult{Status: lsp.StatusOK, Kind: lsp.KindDefinition}}
 	s := &Server{tasks: lspFakeTasks{row: application.TaskRow{WorktreePath: "/wt"}}, lsp: backend}
 	serveLSP(t, s, "/api/v1/tasks/t1/lsp/navigate?path=a.go&line=1&character=1")
-	if backend.gotIncludeTests {
-		t.Fatal("includeTests must default to false")
+	if backend.gotOpt.KeepTests || backend.gotOpt.KeepGenerated {
+		t.Fatalf("defaults must filter tests and generated files: %+v", backend.gotOpt)
+	}
+}
+
+// includeGenerated 缺省跟随 includeTests；"1"/"0" 显式覆盖。
+func TestLSPNavigateIncludeGeneratedTriState(t *testing.T) {
+	cases := []struct {
+		query string
+		want  lsp.NavigateOptions
+	}{
+		{"", lsp.NavigateOptions{}},
+		{"&includeTests=1", lsp.NavigateOptions{KeepTests: true, KeepGenerated: true}},
+		{"&includeTests=1&includeGenerated=0", lsp.NavigateOptions{KeepTests: true}},
+		{"&includeGenerated=1", lsp.NavigateOptions{KeepGenerated: true}},
+		{"&includeGenerated=bogus", lsp.NavigateOptions{}},
+	}
+	for _, c := range cases {
+		backend := &lspFakeBackend{nav: lsp.NavigateResult{Status: lsp.StatusOK, Kind: lsp.KindDefinition}}
+		s := &Server{tasks: lspFakeTasks{row: application.TaskRow{WorktreePath: "/wt"}}, lsp: backend}
+		serveLSP(t, s, "/api/v1/tasks/t1/lsp/navigate?path=a.go&line=1&character=1"+c.query)
+		if backend.gotOpt != c.want {
+			t.Fatalf("query %q: opt = %+v, want %+v", c.query, backend.gotOpt, c.want)
+		}
+	}
+}
+
+func TestLSPNavigateUsageAndGeneratedFieldsSerialized(t *testing.T) {
+	backend := &lspFakeBackend{nav: lsp.NavigateResult{
+		Status:                 lsp.StatusOK,
+		Kind:                   lsp.KindReferences,
+		SymbolKind:             "method",
+		Target:                 &lsp.Location{Path: "a.go", Line: 2, Character: 5},
+		References:             []lsp.Location{{Path: "b.go", Line: 4, Character: 3, UsageKind: "call", Generated: true}},
+		ExcludedGeneratedCount: 2,
+	}}
+	s := &Server{tasks: lspFakeTasks{row: application.TaskRow{WorktreePath: "/wt"}}, lsp: backend}
+	body := serveLSP(t, s, "/api/v1/tasks/t1/lsp/navigate?path=a.go&line=2&character=6").Body.String()
+	for _, want := range []string{
+		`"symbolKind":"method"`,
+		`"excludedGeneratedCount":2`,
+		`{"path":"b.go","line":4,"character":3,"external":false,"externalPath":"","preview":"","usageKind":"call","generated":true}`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body = %s, missing %s", body, want)
+		}
 	}
 }
 

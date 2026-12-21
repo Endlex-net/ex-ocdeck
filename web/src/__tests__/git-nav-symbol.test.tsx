@@ -151,7 +151,7 @@ describe('符号导航：定义跳转与栈返回', () => {
     cmdClick(view);
 
     await until(() => editorOf(container)?.state.doc.toString() === CONTENT['src/b.ts']);
-    expect(navCalls()[0]).toEqual(['t1', 'src/a.ts', 0, 0, false]);
+    expect(navCalls()[0]).toEqual(['t1', 'src/a.ts', 0, 0, false, false]);
     await until(() => editorOf(container)!.state.selection.main.head === 'x\n'.length + 4);
 
     clickButton(container, '← 返回');
@@ -205,8 +205,8 @@ describe('符号导航：用法弹窗', () => {
     ];
     vi.mocked(api.lspNavigate).mockImplementation(async (_t, _p, _l, _c, includeTests) =>
       includeTests
-        ? ({ status: 'ok', kind: 'references', references: [...refs, { path: 'src/t.ts', line: 2, character: 0, external: false }], excludedTestCount: 0, truncated: false } as LspNavigateResponse)
-        : ({ status: 'ok', kind: 'references', references: refs, excludedTestCount: 2, truncated: true } as LspNavigateResponse),
+        ? ({ status: 'ok', kind: 'references', symbolKind: 'func', references: [...refs, { path: 'src/t.ts', line: 2, character: 0, external: false }], excludedTestCount: 0, excludedGeneratedCount: 0, truncated: false } as LspNavigateResponse)
+        : ({ status: 'ok', kind: 'references', symbolKind: 'func', references: refs, excludedTestCount: 2, excludedGeneratedCount: 3, truncated: true } as LspNavigateResponse),
     );
     const { container, unmount } = mount(<GitPanel taskID="t1" active />);
     await until(() => container.querySelector('.git-review-dot') !== null);
@@ -215,25 +215,33 @@ describe('符号导航：用法弹窗', () => {
     cmdClick(view);
 
     await until(() => container.querySelector('[role="dialog"][aria-label="用法"]') !== null);
-    expect(container.textContent).toContain('用法 2');
-    expect(container.textContent).toContain('已过滤 2 条测试引用');
+    expect(container.textContent).toContain('alpha· 2');
+    expect(container.textContent).toContain('含测试 2');
+    expect(container.textContent).toContain('含生成 3');
+    expect(container.textContent).not.toContain('已过滤');
     expect(container.textContent).toContain('结果已截断');
     expect(container.querySelector('.nav-usages-preview')?.textContent).toBe('alpha beta');
 
     clickButton(container, '含测试 2');
     await until(() => buttonIncludes(container, '已含测试') !== null);
-    expect(lastNavCall()).toEqual(['t1', 'src/a.ts', 0, 0, true]);
+    expect(lastNavCall()).toEqual(['t1', 'src/a.ts', 0, 0, true, false]);
     expect(container.textContent).not.toContain('已过滤');
 
-    clickButton(container, 'src/b.ts:2');
+    clickButton(container, '含生成');
+    await until(() => vi.mocked(api.lspNavigate).mock.calls.length >= 3);
+    expect(lastNavCall()).toEqual(['t1', 'src/a.ts', 0, 0, true, true]);
+
+    const target = container.querySelector<HTMLButtonElement>('button[title="src/b.ts:2"]');
+    expect(target).not.toBeNull();
+    act(() => target!.click());
     await until(() => editorOf(container)?.state.doc.toString() === CONTENT['src/b.ts']);
     expect(container.querySelector('[role="dialog"][aria-label="用法"]')).toBeNull();
     unmount();
   });
 
-  it('references 为空且无测试过滤：提示未找到用法，不弹窗', async () => {
+  it('references 为空且无测试/生成过滤：提示未找到用法，不弹窗', async () => {
     vi.mocked(api.lspNavigate).mockResolvedValue({
-      status: 'ok', kind: 'references', references: [], excludedTestCount: 0, truncated: false,
+      status: 'ok', kind: 'references', references: [], excludedTestCount: 0, excludedGeneratedCount: 0, truncated: false,
     } as LspNavigateResponse);
     const { container, unmount } = mount(<GitPanel taskID="t1" active />);
     await until(() => container.querySelector('.git-review-dot') !== null);
@@ -242,6 +250,21 @@ describe('符号导航：用法弹窗', () => {
     cmdClick(view);
     await until(() => container.textContent?.includes('未找到用法') === true);
     expect(container.querySelector('[role="dialog"][aria-label="用法"]')).toBeNull();
+    unmount();
+  });
+
+  it('references 为空但存在生成代码过滤：仍弹窗并允许单独展开', async () => {
+    vi.mocked(api.lspNavigate).mockResolvedValue({
+      status: 'ok', kind: 'references', references: [], excludedTestCount: 0, excludedGeneratedCount: 2, truncated: false,
+    } as LspNavigateResponse);
+    const { container, unmount } = mount(<GitPanel taskID="t1" active />);
+    await until(() => container.querySelector('.git-review-dot') !== null);
+    const view = await openBrowse(container, 'src/a.ts');
+    armSymbol(view, 0, 5, 1);
+    cmdClick(view);
+    await until(() => container.querySelector('[role="dialog"][aria-label="用法"]') !== null);
+    expect(container.textContent).toContain('当前筛选下没有用法');
+    expect(buttonIncludes(container, '含生成 2')).not.toBeNull();
     unmount();
   });
 });
@@ -309,8 +332,8 @@ describe('符号导航：用法弹窗库外条目', () => {
     const view = await openBrowse(container, 'src/a.ts');
     armSymbol(view, 0, 5, 1);
     cmdClick(view);
-    await until(() => buttonIncludes(container, '/opt/lib/x.go') !== null);
-    act(() => buttonIncludes(container, '/opt/lib/x.go')!.click());
+    await until(() => container.querySelector('button[title="/opt/lib/x.go:4"]') !== null);
+    act(() => container.querySelector<HTMLButtonElement>('button[title="/opt/lib/x.go:4"]')!.click());
   }
 
   it('库外条目：按行号唤起外部 IDE，不入栈、不站内打开、弹窗关闭', async () => {

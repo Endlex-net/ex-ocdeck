@@ -13,7 +13,7 @@ import (
 type lspBackend interface {
 	SemanticTokens(ctx context.Context, taskID, root, rel string) lsp.TokensResult
 	Hover(ctx context.Context, taskID, root, rel string, line, character int) lsp.HoverResult
-	Navigate(ctx context.Context, taskID, root, rel string, line, character int, includeTests bool) lsp.NavigateResult
+	Navigate(ctx context.Context, taskID, root, rel string, line, character int, opt lsp.NavigateOptions) lsp.NavigateResult
 	// ServerStatus 只读查询 worktree 的 gopls 状态（GET /api/v1/tasks/{id}/lsp/status），不启动进程。
 	ServerStatus(root string) lsp.ServerStatusResult
 	// ProcessSnapshot 供系统进程监控只读采集 gopls 进程（GET /api/v1/system/processes）。
@@ -35,16 +35,18 @@ type lspHoverDTO struct {
 	InstallHint string          `json:"installHint,omitempty"`
 }
 
-// lspNavigateDTO 的 target 无定义时为 null；references 始终为数组；hover 无内容时缺省。
+// lspNavigateDTO 的 target 无定义时为 null；references 始终为数组；hover 无内容时缺省；symbolKind 仅 references 时给出。
 type lspNavigateDTO struct {
-	Status            string               `json:"status"`
-	Kind              string               `json:"kind,omitempty"`
-	Target            *lspLocationDTO      `json:"target"`
-	References        []lspLocationDTO     `json:"references"`
-	ExcludedTestCount int                  `json:"excludedTestCount"`
-	Truncated         bool                 `json:"truncated"`
-	InstallHint       string               `json:"installHint,omitempty"`
-	Hover             *lspNavigateHoverDTO `json:"hover,omitempty"`
+	Status                 string               `json:"status"`
+	Kind                   string               `json:"kind,omitempty"`
+	SymbolKind             string               `json:"symbolKind,omitempty"`
+	Target                 *lspLocationDTO      `json:"target"`
+	References             []lspLocationDTO     `json:"references"`
+	ExcludedTestCount      int                  `json:"excludedTestCount"`
+	ExcludedGeneratedCount int                  `json:"excludedGeneratedCount"`
+	Truncated              bool                 `json:"truncated"`
+	InstallHint            string               `json:"installHint,omitempty"`
+	Hover                  *lspNavigateHoverDTO `json:"hover,omitempty"`
 }
 
 // lspNavigateHoverDTO 的 contents 为点击位置的 hover 正文原文（markdown 或 plaintext）。
@@ -60,6 +62,7 @@ type lspServerStatusDTO struct {
 }
 
 // lspLocationDTO 的 preview 为该行文本（后端已 trim 并截断至 120 字符），库外或读取失败为空串。
+// usageKind 仅 references 的库内元素给出；generated 仅库内命中生成文件头时为 true（前端无法从路径判断）。
 type lspLocationDTO struct {
 	Path         string `json:"path"`
 	Line         int    `json:"line"`
@@ -67,6 +70,8 @@ type lspLocationDTO struct {
 	External     bool   `json:"external"`
 	ExternalPath string `json:"externalPath"`
 	Preview      string `json:"preview"`
+	UsageKind    string `json:"usageKind,omitempty"`
+	Generated    bool   `json:"generated,omitempty"`
 }
 
 // SetLSPService 注入 LSP 旁路服务。未注入时端点返回 200 unavailable。
@@ -144,7 +149,8 @@ func (s *Server) handleLSPHover(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleLSPNavigate 为 Cmd+Click 跳转：点击位置落在声明上返回用法，否则返回定义目标。includeTests 仅 "1" 时保留测试引用。
+// handleLSPNavigate 为 Cmd+Click 跳转：点击位置落在声明上返回用法，否则返回定义目标。
+// includeTests 仅 "1" 时保留测试引用；includeGenerated 为 "1"/"0" 时显式包含/排除生成文件，缺省跟随 includeTests。
 func (s *Server) handleLSPNavigate(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("id")
 	q := r.URL.Query()
@@ -159,18 +165,28 @@ func (s *Server) handleLSPNavigate(w http.ResponseWriter, r *http.Request) {
 		writeJSONBody(w, http.StatusOK, lspNavigateDTO{Status: string(status), References: []lspLocationDTO{}})
 		return
 	}
-	res := s.lsp.Navigate(r.Context(), taskID, root, rel, line, character, q.Get("includeTests") == "1")
+	opt := lsp.NavigateOptions{KeepTests: q.Get("includeTests") == "1"}
+	opt.KeepGenerated = opt.KeepTests
+	switch q.Get("includeGenerated") {
+	case "1":
+		opt.KeepGenerated = true
+	case "0":
+		opt.KeepGenerated = false
+	}
+	res := s.lsp.Navigate(r.Context(), taskID, root, rel, line, character, opt)
 	writeJSONBody(w, http.StatusOK, lspNavigateToDTO(res))
 }
 
 func lspNavigateToDTO(res lsp.NavigateResult) lspNavigateDTO {
 	out := lspNavigateDTO{
-		Status:            string(res.Status),
-		Kind:              res.Kind,
-		References:        make([]lspLocationDTO, 0, len(res.References)),
-		ExcludedTestCount: res.ExcludedTestCount,
-		Truncated:         res.Truncated,
-		InstallHint:       res.InstallHint,
+		Status:                 string(res.Status),
+		Kind:                   res.Kind,
+		SymbolKind:             res.SymbolKind,
+		References:             make([]lspLocationDTO, 0, len(res.References)),
+		ExcludedTestCount:      res.ExcludedTestCount,
+		ExcludedGeneratedCount: res.ExcludedGeneratedCount,
+		Truncated:              res.Truncated,
+		InstallHint:            res.InstallHint,
 	}
 	if res.HoverText != "" {
 		out.Hover = &lspNavigateHoverDTO{Contents: res.HoverText}
@@ -186,7 +202,10 @@ func lspNavigateToDTO(res lsp.NavigateResult) lspNavigateDTO {
 }
 
 func toLSPLocationDTO(loc lsp.Location) lspLocationDTO {
-	return lspLocationDTO{Path: loc.Path, Line: loc.Line, Character: loc.Character, External: loc.External, ExternalPath: loc.ExternalPath, Preview: loc.Preview}
+	return lspLocationDTO{
+		Path: loc.Path, Line: loc.Line, Character: loc.Character, External: loc.External, ExternalPath: loc.ExternalPath,
+		Preview: loc.Preview, UsageKind: loc.UsageKind, Generated: loc.Generated,
+	}
 }
 
 // lspRoot 为 LSP 端点解析任务 worktree：只读 DB 一次，不加任务锁。返回非空 status 时调用方直接 200 返回。

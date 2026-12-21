@@ -25,7 +25,7 @@ beforeEach(() => {
 
 describe('api.lspNavigate', () => {
   it('以 0-based 坐标请求，includeTests 缺省为 0', async () => {
-    const r = await api.lspNavigate('t1', 'a/b.go', 4, 9, false);
+    const r = await api.lspNavigate('t1', 'a/b.go', 4, 9, false, false);
 
     const url = String(fetchMock.mock.calls[0][0]);
     expect(url.startsWith('/api/v1/tasks/t1/lsp/navigate?')).toBe(true);
@@ -34,16 +34,19 @@ describe('api.lspNavigate', () => {
     expect(qs.get('line')).toBe('4');
     expect(qs.get('character')).toBe('9');
     expect(qs.get('includeTests')).toBe('0');
+    expect(qs.get('includeGenerated')).toBe('0');
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'GET' });
     expect(r.status).toBe('warming');
   });
 
-  it('includeTests=true 带 1 并透传取消信号', async () => {
+  it('includeTests/includeGenerated=true 带 1 并透传取消信号', async () => {
     const controller = new AbortController();
-    await api.lspNavigate('t1', 'x.go', 0, 0, true, controller.signal);
+    await api.lspNavigate('t1', 'x.go', 0, 0, true, true, controller.signal);
 
     const url = String(fetchMock.mock.calls[0][0]);
-    expect(new URLSearchParams(url.split('?')[1]).get('includeTests')).toBe('1');
+    const qs = new URLSearchParams(url.split('?')[1]);
+    expect(qs.get('includeTests')).toBe('1');
+    expect(qs.get('includeGenerated')).toBe('1');
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ signal: controller.signal });
   });
 });

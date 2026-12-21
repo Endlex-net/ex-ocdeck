@@ -16,9 +16,9 @@ import './cm-test-env'; // jsdom Range 几何 polyfill（CM 真实 posAtCoords �
  * 命中二分（零 RPC）；删除块禁用；批注手势链在 Cmd 按下时被拦截；文档变更后语义数据失效。 */
 
 const DOC = 'const foo = 1;\nfoo();\n';
-// "foo" 在首行 offset 6..9；第二行 "foo" 起点 offset 19
+// "foo" 在首行 offset 6..9；第二行 "foo" 起点 offset 15
 const FOO_1 = { from: 6, to: 9, category: 'const' as const };
-const FOO_2 = { from: 19, to: 22, category: 'funcCall' as const };
+const FOO_2 = { from: 15, to: 18, category: 'funcCall' as const };
 
 let parent: HTMLElement;
 let views: EditorView[] = [];
@@ -94,7 +94,7 @@ describe('symbolNavExtension 手势', () => {
     expect(cmd.defaultPrevented).toBe(true);
     expect(bubbled).not.toHaveBeenCalled();
     mouse(view.contentDOM, 'mouseup', { metaKey: true, clientX: 5, clientY: 5 });
-    expect(onNavigate).toHaveBeenCalledWith({ line: 0, character: 6 });
+    expect(onNavigate).toHaveBeenCalledWith({ line: 0, character: 6, symbol: 'foo' });
 
     mouse(view.contentDOM, 'mousedown', { ctrlKey: true, clientX: 5, clientY: 5 });
     expect(bubbled).toHaveBeenCalledTimes(1);
@@ -104,11 +104,11 @@ describe('symbolNavExtension 手势', () => {
 
   it('命中第二行符号 → 0-based 行列（character 为 UTF-16 列）', () => {
     const { view, onNavigate } = makeView({ ranges: [FOO_1, FOO_2] });
-    pinPos(view, 20);
+    pinPos(view, 16);
     mouse(view.contentDOM, 'mousedown', { metaKey: true, clientX: 1, clientY: 1 });
     mouse(view.contentDOM, 'mouseup', { metaKey: true, clientX: 1, clientY: 1 });
-    // 第二行从 offset 15 开始，offset 19 即列 4
-    expect(onNavigate).toHaveBeenCalledWith({ line: 1, character: 4 });
+    // 第二行从 offset 15 开始，offset 15 即列 0
+    expect(onNavigate).toHaveBeenCalledWith({ line: 1, character: 0, symbol: 'foo' });
   });
 
   it('位移 ≤5px 触发，超过 5px（Cmd+拖动）不触发', () => {

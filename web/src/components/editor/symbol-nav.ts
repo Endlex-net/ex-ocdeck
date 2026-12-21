@@ -6,6 +6,8 @@ import { semanticAt, semanticRangesOf, type SemanticRange } from '../diff/semant
 export interface SymbolPosition {
   line: number;
   character: number;
+  /** 命中的标识符文本，用于用法弹窗标题。 */
+  symbol?: string;
 }
 
 /** mouseup 与 mousedown 的位移上限（超出视为拖动，不触发跳转）。 */
@@ -74,7 +76,11 @@ export function symbolNavExtension(opts: { onNavigate: (at: SymbolPosition) => v
       pending = {
         x: event.clientX,
         y: event.clientY,
-        at: { line: line.number - 1, character: hit.from - line.from },
+        at: {
+          line: line.number - 1,
+          character: hit.from - line.from,
+          symbol: view.state.sliceDoc(hit.from, hit.to),
+        },
       };
     };
 
