@@ -60,7 +60,6 @@ const TABS: { key: ConfigsTab; label: string; id: string; panel: string }[] = [
   { key: 'appearance', label: '终端外观', id: 'tab-appearance', panel: 'panel-appearance' },
   { key: 'menu', label: '菜单管理', id: 'tab-menu', panel: 'panel-menu' },
   { key: 'env', label: '环境变量', id: 'tab-env', panel: 'panel-env' },
-  { key: 'resources', label: '资源', id: 'tab-resources', panel: 'panel-resources' },
   { key: 'opencode', label: 'Agent 配置', id: 'tab-opencode', panel: 'panel-opencode' },
   { key: 'ai', label: 'AI 配置', id: 'tab-ai', panel: 'panel-ai' },
   { key: 'notifications', label: '通知', id: 'tab-notifications', panel: 'panel-notifications' },
@@ -68,6 +67,7 @@ const TABS: { key: ConfigsTab; label: string; id: string; panel: string }[] = [
   { key: 'branch-prefix', label: '工作空间', id: 'tab-branch-prefix', panel: 'panel-branch-prefix' },
   { key: 'tools', label: '常用工具', id: 'tab-tools', panel: 'panel-tools' },
   { key: 'review', label: 'Review', id: 'tab-review', panel: 'panel-review' },
+  { key: 'resources', label: '资源监控', id: 'tab-resources', panel: 'panel-resources' },
 ];
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
@@ -219,10 +219,40 @@ export function SettingsPage({
       )}
       {tab === 'review' && (
         <div role="tabpanel" id="panel-review" aria-labelledby="tab-review">
+          <DiffStylePanel />
           <ReviewIgnorePanel />
         </div>
       )}
     </>
+  );
+}
+
+/* ============================ Review 子标签：Diff 风格（由终端外观迁入） ============================
+ * diff 视图的配色风格归属 review 体验而非终端外观，故放置于 Review 配置。 */
+function DiffStylePanel() {
+  const { preference: diffStyle, setPreference: setDiffStyle } = useDiffStyle();
+  return (
+    <section className="od-card">
+      <div className="od-card-head">
+        <h2>Diff 风格</h2>
+      </div>
+      <div className="od-field">
+        <div className="seg" role="group" aria-label="Diff 风格">
+          {DIFF_STYLE_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              className={diffStyle === opt.value ? 'on' : ''}
+              aria-pressed={diffStyle === opt.value}
+              onClick={() => setDiffStyle(opt.value)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <div className="od-hint">任务 diff 视图的配色风格，默认 GitHub</div>
+      </div>
+    </section>
   );
 }
 
@@ -384,7 +414,6 @@ function ClipboardPolicyField() {
 
 function AppearancePanel() {
   const { preference, setPreference } = useTheme();
-  const { preference: diffStyle, setPreference: setDiffStyle } = useDiffStyle();
 
   // 判别式加载（spec「自动模式不展示不读取子开关」）：仅 mode 为 on 时读 caps key。
   const [mobile, setMobile] = useState<{ mode: MobileMode; caps: MobileCaps | null }>(() => {
@@ -457,29 +486,6 @@ function AppearancePanel() {
           ))}
         </div>
         <div className="od-hint">默认跟随系统；终端配色随主题翻转（亮色主题 = 浅色终端）</div>
-      </div>
-      <div className="od-field">
-        <span className="od-label" id="diffStyleSegLabel">
-          Diff 风格
-        </span>
-        <div
-          className="seg"
-          role="group"
-          aria-labelledby="diffStyleSegLabel"
-        >
-          {DIFF_STYLE_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              className={diffStyle === opt.value ? 'on' : ''}
-              aria-pressed={diffStyle === opt.value}
-              onClick={() => setDiffStyle(opt.value)}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-        <div className="od-hint">任务 diff 视图的配色风格，默认 GitHub</div>
       </div>
       <div className="od-field">
         <span className="od-label" id="mobileModeSegLabel">
